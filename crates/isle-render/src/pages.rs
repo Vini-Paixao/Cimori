@@ -6,7 +6,7 @@
 
 use isle_core::agenda::{civil_from_days, days_from_civil, weekday};
 use isle_core::state::{ControlTile, IslandState, PermissionDecision, PillMode, TabPage};
-use isle_core::tray::{TRAY_PER_PAGE, inline_indices, overflow_indices};
+use isle_core::tray::{inline_indices, overflow_indices};
 
 /// The media buttons, as the pill draws them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +46,8 @@ pub enum UiAction {
     AppMute(usize),
     OpenMixer,
     SetOutput(usize),
+    /// A microphone's chip: it becomes Windows' default microphone.
+    SetInput(usize),
     /// Agenda: pick a day (local days since 1970), or move the month by this much.
     AgendaDay(i64),
     AgendaMonth(i32),
@@ -189,8 +191,10 @@ pub const WEATHER_PANEL: (f32, f32, f32) = crate::layout::PANEL;
 pub const WEATHER_DAYS_TOP: f32 = 164.0;
 pub const WEATHER_DAY_H: f32 = 76.0;
 
-pub fn tray_page(state: &IslandState) -> usize {
-    state.tray_page.min(overflow_indices(&state.tray).len().saturating_sub(1) / TRAY_PER_PAGE)
+/// The Bandeja's page, kept on one that still has apps in a `w`×`h` panel.
+pub fn tray_page(state: &IslandState, w: f32, h: f32) -> usize {
+    let per = crate::layout::tray_grid(state.ui.tray_grid, w, h).per_page;
+    state.tray_page.min(overflow_indices(&state.tray).len().saturating_sub(1) / per)
 }
 
 pub fn compute_hitboxes(
@@ -419,8 +423,9 @@ mod control_tests {
                 if let UiAction::TrayClick(i,false) = h.action { Some(i) } else { None
                 }
             }).collect();
-        assert_eq!(indices, [22,23,24]);
-        assert!(!boxes.iter().any(|h| h.action == UiAction::TrayPage(3)));
+        // Fifteen to a page here: page 2 does not exist, so the last one shows.
+        assert_eq!(indices, (17..25).collect::<Vec<_>>());
+        assert!(!boxes.iter().any(|h| h.action == UiAction::TrayPage(2)));
         state.tray.truncate(4);
         let boxes = compute_hitboxes(720.0, 600.0, 470.0,6.0,&state);
         assert!(boxes.iter().any(|h| h.action == UiAction::TrayClick(2,false)));

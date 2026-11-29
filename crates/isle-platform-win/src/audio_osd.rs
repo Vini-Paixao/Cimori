@@ -15,6 +15,8 @@ pub struct AudioStatus {
     pub apps: Vec<AppVolume>,
     /// Filled only while a control center is open, like the mixer.
     pub outputs: Vec<AudioOutput>,
+    /// The microphones, likewise.
+    pub inputs: Vec<AudioOutput>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +28,8 @@ pub enum AudioCommand {
     ToggleMic,
     SetAppVolume(String, u8),
     ToggleAppMute(String),
-    /// Device id: becomes the default output for every role, like Windows' sound settings.
+    /// Device id (an output or a microphone): becomes the default for every role, like Windows'
+    /// sound settings.
     SetOutput(String),
     #[doc(hidden)] Changed,
     #[doc(hidden)] DevicesChanged,
@@ -107,6 +110,11 @@ mod tests {
         assert_eq!(short_output_name("(Sem nome)"), "(Sem nome)");
     }
     #[test]
+    fn names_that_would_read_the_same_keep_what_the_parentheses_say() {
+        let names = ["Microfone (HyperX Cloud)", "Microfone (Realtek(R) Audio)", "Headset (Arctis)"].map(String::from);
+        assert_eq!(device_names(&names), ["HyperX Cloud", "Realtek(R) Audio", "Headset"]);
+    }
+    #[test]
     fn scalar_volume_is_rounded_and_bounded() {
         assert_eq!(volume_percent(0.655), 66);
         assert_eq!(volume_percent(1.2), 100);
@@ -128,6 +136,17 @@ mod tests {
 #[cfg(any(windows, test))]
 fn short_output_name(name: &str) -> &str {
     match name.split_once(" (") { Some((short, _)) if !short.trim().is_empty() => short.trim(), _ => name }
+}
+
+/// The chips' names: short, or what the parentheses say when two would read the same
+/// ("Microfone (HyperX)" and "Microfone (Realtek)" -> "HyperX", "Realtek").
+#[cfg(any(windows, test))]
+fn device_names(full: &[String]) -> Vec<String> {
+    let short: Vec<&str> = full.iter().map(|n| short_output_name(n)).collect();
+    full.iter().zip(&short).map(|(name, s)| match name.split_once(" (") {
+        Some((_, rest)) if short.iter().filter(|o| *o == s).count() > 1 => rest.strip_suffix(')').unwrap_or(rest).to_string(),
+        _ => s.to_string(),
+    }).collect()
 }
 
 #[cfg(windows)]
@@ -207,20 +226,22 @@ mod win {
             Ok(id?)
         }
     }
-    fn outputs(devices: &IMMDeviceEnumerator) -> Result<Vec<AudioOutput>> {
+    /// The active outputs (`eRender`) or microphones (`eCapture`), the default for `role` marked.
+    fn endpoints(devices: &IMMDeviceEnumerator, flow: EDataFlow, role: ERole, unnamed: &str) -> Result<Vec<AudioOutput>> {
         unsafe {
-            let default = devices.GetDefaultAudioEndpoint(eRender, eMultimedia).ok().and_then(|d| device_id(&d).ok());
-            let list = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
-            let mut found = Vec::new();
+            let default = devices.GetDefaultAudioEndpoint(flow, role).ok().and_then(|d| device_id(&d).ok());
+            let list = devices.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
+            let (mut found, mut names) = (Vec::new(), Vec::new());
             for i in 0..list.GetCount()? {
                 let Ok(device) = list.Item(i) else { continue };
                 let Ok(id) = device_id(&device) else { continue };
                 let name = device.OpenPropertyStore(STGM_READ)
                     .and_then(|store| store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME))
                     .map(|value| value.to_string()).unwrap_or_default();
-                let name = if name.is_empty() { format!("Saída {}", i + 1) } else { short_output_name(&name).to_string() };
-                found.push(AudioOutput { is_default: default.as_deref() == Some(id.as_str()), id, name });
+                names.push(if name.is_empty() { format!("{unnamed} {}", i + 1) } else { name });
+                found.push(AudioOutput { is_default: default.as_deref() == Some(id.as_str()), id, name: String::new() });
             }
+            for (device, name) in found.iter_mut().zip(device_names(&names)) { device.name = name; }
             Ok(found)
         }
     }
@@ -249,7 +270,8 @@ mod win {
                     muted: self.output.as_ref().and_then(|v| v.GetMute().ok()).is_some_and(|v| v.as_bool()),
                     mic_muted: self.mic.as_ref().and_then(|v| v.GetMute().ok()).map(|v| v.as_bool()),
                     apps: if panel { mixer(devices).unwrap_or_else(|e| { tracing::warn!("mixer: {e:#}"); Vec::new() }) } else { Vec::new() },
-                    outputs: if panel { outputs(devices).unwrap_or_else(|e| { tracing::warn!("saídas: {e:#}"); Vec::new() }) } else { Vec::new() },
+                    outputs: if panel { endpoints(devices, eRender, eMultimedia, "Saída").unwrap_or_else(|e| { tracing::warn!("saídas: {e:#}"); Vec::new() }) } else { Vec::new() },
+                    inputs: if panel { endpoints(devices, eCapture, eConsole, "Microfone").unwrap_or_else(|e| { tracing::warn!("microfones: {e:#}"); Vec::new() }) } else { Vec::new() },
                 }
             }
         }

@@ -147,7 +147,6 @@ pub fn unique_tooltip_match(name: &str, names: &[String]) -> Option<usize> {
 }
 
 pub const INLINE_LIMIT: usize = 6;
-pub const TRAY_PER_PAGE: usize = 10;
 
 pub fn inline_indices(items: &[TrayItem]) -> Vec<usize> {
     items

@@ -122,28 +122,8 @@ impl PillRenderer {
                         );
                     }
                 }
-                UiAction::SetOutput(i) => {
-                    let output = &s.audio_outputs[i];
-                    self.round(
-                        hb.x,
-                        hb.y,
-                        hb.w,
-                        hb.h,
-                        8.,
-                        if output.is_default { tint() } else { surface() },
-                    );
-                    let name = self
-                        .text
-                        .ellipsize(&output.name, hb.w - 14., 10., Weight::Medium);
-                    self.centered_label(
-                        &name,
-                        hb.x + hb.w / 2.,
-                        centered_top(hb.y, hb.h, 10.),
-                        10.,
-                        Weight::Medium,
-                        if output.is_default { accent() } else { muted() },
-                    );
-                }
+                UiAction::SetOutput(i) => self.device_chip(&hb, &s.audio_outputs[i], false),
+                UiAction::SetInput(i) => self.device_chip(&hb, &s.audio_inputs[i], true),
                 UiAction::EditControls => {
                     // Port of ControlPanel's Edit button (mac-island 3.1.1); "Concluído" while editing.
                     let editing = s.control_editing;
@@ -441,7 +421,7 @@ impl PillRenderer {
                 }
                 UiAction::TrayPage(p) => self.action_icon(
                     &hb,
-                    if p < crate::pages::tray_page(s) {
+                    if p < crate::pages::tray_page(s, w, h) {
                         Icon::Left
                     } else {
                         Icon::Right
