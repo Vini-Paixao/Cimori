@@ -391,6 +391,8 @@ pub struct IslandState {
     pub mic_available: bool,
     pub app_volumes: Vec<AppVolume>,
     pub audio_outputs: Vec<AudioOutput>,
+    /// The microphones, the same way (only while a control center is open).
+    pub audio_inputs: Vec<AudioOutput>,
     /// Events and holidays around today (see agenda.rs), by day then time.
     pub agenda: Vec<crate::agenda::AgendaItem>,
     /// Local days since 1970: today, and the day picked in the Agenda tab.
@@ -491,6 +493,7 @@ impl Default for IslandState {
             mic_available: false,
             app_volumes: Vec::new(),
             audio_outputs: Vec::new(),
+            audio_inputs: Vec::new(),
             agenda: Vec::new(),
             today: 0,
             agenda_day: 0,

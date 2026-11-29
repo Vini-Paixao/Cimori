@@ -143,6 +143,8 @@ fn shots() {
     ].iter().enumerate()
         .map(|(i, n)| isle_core::state::AudioOutput { id: i.to_string(), name: (*n).into(), is_default: i == 1,
     }).collect();
+    control.audio_inputs = ["Microfone", "HyperX Cloud"].iter().enumerate()
+        .map(|(i, n)| isle_core::state::AudioOutput { id: format!("mic{i}"), name: (*n).into(), is_default: i == 0 }).collect();
     control.app_volumes = vec![
         isle_core::state::AppVolume { id: "firefox".into(), name: "Firefox".into(), volume_pct: 80, muted: false,
         },
@@ -422,6 +424,16 @@ O Node não está instalado. Vou instalar o nvm-windows pelo winget.", true, Non
             {
                 let mut s = tray.clone();
                 s.mode = PillMode::Expanded(TabPage::Tray);
+                s
+            },
+            settled(520.0, 360.0, 26.0),
+        ),
+        (
+            "tray-grid",
+            {
+                let mut s = tray.clone();
+                s.mode = PillMode::Expanded(TabPage::Tray);
+                s.ui.tray_grid = true;
                 s
             },
             settled(520.0, 360.0, 26.0),

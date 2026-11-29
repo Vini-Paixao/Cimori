@@ -5,7 +5,7 @@ use crate::pages::{
 };
 use isle_core::state::{IslandState, PillMode, TabPage};
 use isle_core::timers::TimerMode;
-use isle_core::tray::{TRAY_PER_PAGE, overflow_indices};
+use isle_core::tray::overflow_indices;
 
 /// The open panel's header: one row (isle's), its top and height; the line under it; the body after.
 pub const HEAD_Y: f32 = 9.0;
@@ -73,6 +73,24 @@ pub const PANEL: (f32, f32, f32) = (620.0, 470.0 - HEAD_SAVED, 28.0);
 /// this much lower, in the middle of `PANEL` (drawing and clicks alike).
 pub const MEDIA_DROP: f32 = (PANEL.1 + HEAD_SAVED - 380.0) / 2.0;
 pub const TRAY_DROP: f32 = (PANEL.1 + HEAD_SAVED - 390.0) / 2.0;
+
+/// Where the Bandeja's first row of apps starts, under "Por perto.".
+pub const TRAY_TOP: f32 = BODY + TRAY_DROP + 48.0;
+
+/// The Bandeja's grid in a `w`×`h` panel: as many apps on a page as the panel holds above the
+/// pages' arrows, so a few apps never spill onto a second page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrayGrid { pub columns: usize, pub cell_w: f32, pub cell_h: f32, pub pitch: f32, pub per_page: usize }
+pub fn tray_grid(icons: bool, w: f32, h: f32) -> TrayGrid {
+    let (columns, cell_w, cell_h, pitch) = if icons {
+        ((((w - 40.0) / 48.0) as usize).max(1), 48.0, 42.0, 48.0)
+    } else {
+        (5, (w - 40.0) / 5.0, 66.0, 78.0)
+    };
+    // The arrows and the hint sit in the last 52 px.
+    let rows = (((h - 56.0 - TRAY_TOP - cell_h) / pitch).floor() + 1.0).max(1.0) as usize;
+    TrayGrid { columns, cell_w, cell_h, pitch, per_page: columns * rows }
+}
 
 pub fn expanded_size(tab: TabPage) -> (f32, f32, f32) {
     match tab {
@@ -273,7 +291,13 @@ pub fn expanded_hitboxes(canvas: f32, w: f32, h: f32, top: f32, s: &IslandState)
                     UiAction::SetOutput(i),
                 );
             }
-            let by = vy + 40.0 + outputs.div_ceil(4) as f32 * 27.0;
+            // The microphones on their own row under the outputs, a mic on each chip.
+            let inputs = if s.control_outputs && s.audio_inputs.len() > 1 { s.audio_inputs.len().min(4) } else { 0 };
+            let inputs_y = vy + 41.0 + outputs.div_ceil(4) as f32 * 27.0;
+            for i in 0..inputs {
+                add(20.0 + i as f32 * chip, inputs_y, chip - 6.0, 24.0, UiAction::SetInput(i));
+            }
+            let by = vy + 40.0 + (outputs.div_ceil(4) + inputs.div_ceil(4)) as f32 * 27.0;
             if s.control_mixer {
                 add(w - 54.0, by, 34.0, 24.0, UiAction::OpenMixer);
             }
@@ -397,32 +421,21 @@ pub fn expanded_hitboxes(canvas: f32, w: f32, h: f32, top: f32, s: &IslandState)
         }
         TabPage::Tray => {
             let items = overflow_indices(&s.tray);
-            let page = crate::pages::tray_page(s);
-            let (columns, cell_w, cell_h, row_pitch) = if s.ui.tray_grid {
-                let pitch = 48.0;
-                let columns = (((w - 40.0) / pitch) as usize).clamp(1, TRAY_PER_PAGE);
-                (columns, pitch, pitch - 6.0, pitch)
-            } else {
-                (5, (w - 40.0) / 5.0, 66.0, 78.0)
-            };
-            for (n, i) in items
-                .iter()
-                .skip(page * TRAY_PER_PAGE)
-                .take(TRAY_PER_PAGE)
-                .enumerate()
-            {
+            let g = tray_grid(s.ui.tray_grid, w, h);
+            let page = crate::pages::tray_page(s, w, h);
+            for (n, i) in items.iter().skip(page * g.per_page).take(g.per_page).enumerate() {
                 add(
-                    20.0 + (n % columns) as f32 * cell_w,
-                    BODY + TRAY_DROP + 48.0 + (n / columns) as f32 * row_pitch,
-                    cell_w - 6.0,
-                    cell_h,
+                    20.0 + (n % g.columns) as f32 * g.cell_w,
+                    TRAY_TOP + (n / g.columns) as f32 * g.pitch,
+                    g.cell_w - 6.0,
+                    g.cell_h,
                     UiAction::TrayClick(*i, false),
                 );
             }
             if page > 0 {
                 add(w - 98.0, h - 42.0, 32.0, 28.0, UiAction::TrayPage(page - 1));
             }
-            if (page + 1) * TRAY_PER_PAGE < items.len() {
+            if (page + 1) * g.per_page < items.len() {
                 add(w - 54.0, h - 42.0, 32.0, 28.0, UiAction::TrayPage(page + 1));
             }
         }
@@ -822,31 +835,31 @@ mod presentation_tests {
     }
 
     #[test]
-    fn tray_grid_packs_icons_without_changing_page_membership() {
+    fn tray_fills_the_panel_before_paging() {
         let mut s = panel(TabPage::Tray);
-        s.tray = (0..13).map(|i| TrayItem {
-            key: i.to_string(),
-            pinned: i == 0,
-            ..TrayItem::default()
-        }).collect();
+        let (w, h, _) = expanded_size(TabPage::Tray);
+        let apps = |n: usize| (0..n).map(|i| TrayItem { key: i.to_string(), pinned: i == 0, ..TrayItem::default() }).collect::<Vec<_>>();
+        let shown = |s: &IslandState| expanded_hitboxes(w, w, h, 6.0, s).into_iter()
+            .filter_map(|hit| match hit.action { UiAction::TrayClick(i, _) => Some(i), _ => None }).collect::<Vec<_>>();
+        // Fifteen apps outside the bar: one page, as tiles and as icons.
+        s.tray = apps(16);
         let tile = action(&s, UiAction::TrayClick(6, false));
-
+        assert_eq!(shown(&s).len(), 15);
         s.ui.tray_grid = true;
         let icon = action(&s, UiAction::TrayClick(6, false));
         assert!(icon.w < tile.w && icon.h < tile.h && icon.y < tile.y);
         assert_eq!(icon.w, icon.h);
-        assert!(icon.contains(icon.x + icon.w / 2., icon.y + icon.h / 2.));
-        assert_eq!(action(&s, UiAction::TrayPage(1)).y, expanded_size(TabPage::Tray).1 - 36.0, "the pages stay at the bottom");
-
+        assert_eq!(shown(&s).len(), 15);
+        assert!(!expanded_hitboxes(w, w, h, 6.0, &s).iter().any(|hit| matches!(hit.action, UiAction::TrayPage(_))));
+        // More than fit: every app above the arrows, the next page picks up where this one ends.
+        s.tray = apps(80);
+        let per = tray_grid(true, w, h).per_page;
+        assert!(per >= 36, "{per} per page");
+        let first = expanded_hitboxes(w, w, h, 6.0, &s);
+        assert!(first.iter().filter(|hit| matches!(hit.action, UiAction::TrayClick(..))).all(|hit| hit.y + hit.h <= h - 52.0));
+        assert_eq!(action(&s, UiAction::TrayPage(1)).y, h - 36.0, "the pages stay at the bottom");
         s.tray_page = 1;
-        let (w, h, _) = expanded_size(TabPage::Tray);
-        let ids = expanded_hitboxes(w, w, h, 6.0, &s)
-            .into_iter()
-            .filter_map(|hit| match hit.action {
-                UiAction::TrayClick(i, _) => Some(i),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(ids, [11, 12]);
+        assert_eq!(shown(&s).first(), Some(&(per + 1)));
+
     }
 }

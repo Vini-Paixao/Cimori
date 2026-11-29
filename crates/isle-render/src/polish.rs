@@ -37,6 +37,7 @@ impl PillRenderer {
             UiAction::ToggleMic => tr(if s.mic_muted { "tip.mic_on" } else { "tip.mic_off" }).into(),
             UiAction::ToggleMute => tr(if s.muted { "tip.sound_on" } else { "tip.sound_off" }).into(),
             UiAction::OpenMixer => tr("tip.mixer").into(),
+            UiAction::SetInput(i) => match s.audio_inputs.get(i) { Some(d) => trf("tip.mic_device", &[("name", &d.name)]), None => return },
             UiAction::OpenPower => tr("tip.power").into(),
             UiAction::ControlRemove(t) => trf("tip.remove_tile", &[("name", &t.label())]),
             UiAction::ControlAdd(t) => trf("tip.add_tile", &[("name", &t.label())]),
@@ -104,6 +105,18 @@ impl PillRenderer {
     }
     pub(super) fn subtle_line(&mut self, x: f32, y: f32, w: f32) {
         self.round(x, y, w, 1., 0.5, line());
+    }
+    /// An output's or a microphone's chip under the volume, the default one lit; a mic before a
+    /// microphone's name.
+    pub(super) fn device_chip(&mut self, hb: &crate::pages::HitBox, device: &isle_core::state::AudioOutput, mic: bool) {
+        let color = if device.is_default { accent() } else { muted() };
+        self.round(hb.x, hb.y, hb.w, hb.h, 8., if device.is_default { tint() } else { surface() });
+        let left = if mic { 20. } else { 0. };
+        if mic {
+            self.ui_icon(Icon::Mic, hb.x + 13., hb.y + hb.h / 2., 11., color);
+        }
+        let name = self.text.ellipsize(&device.name, hb.w - 14. - left, 10., Weight::Medium);
+        self.centered_label(&name, hb.x + (hb.w + left) / 2., centered_top(hb.y, hb.h, 10.), 10., Weight::Medium, color);
     }
     pub(super) fn action_icon(&mut self, hb: &crate::pages::HitBox, icon: Icon, selected: bool) {
         self.round(

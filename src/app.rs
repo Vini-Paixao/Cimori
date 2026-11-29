@@ -1062,6 +1062,7 @@ impl IsleApp {
         self.state.mic_muted = status.mic_muted.unwrap_or(false);
         self.state.app_volumes = status.apps;
         self.state.audio_outputs = status.outputs;
+        self.state.audio_inputs = status.inputs;
         let main = &mut self.islands[0];
         let can_show = matches!(main.mode, PillMode::CompactBar | PillMode::Minimized)
             || matches!(&main.mode, PillMode::AlertBanner { title, .. } if title == tr("banner.volume"));
@@ -1221,6 +1222,9 @@ impl IsleApp {
             UiAction::OpenMixer => self.send_control(ControlCommand::OpenMixer),
             UiAction::SetOutput(i) => {
                 if let Some(output) = self.state.audio_outputs.get(i) { self.send_audio(AudioCommand::SetOutput(output.id.clone())); }
+            }
+            UiAction::SetInput(i) => {
+                if let Some(input) = self.state.audio_inputs.get(i) { self.send_audio(AudioCommand::SetOutput(input.id.clone())); }
             }
             UiAction::SetVolume(pct) => self.send_audio(AudioCommand::SetVolume(pct)),
             UiAction::ToggleMute => self.send_audio(AudioCommand::ToggleMute),
@@ -2059,7 +2063,8 @@ impl IsleApp {
                         self.state.tray = snapshot.items;
                         self.state.tray_bridge = snapshot.bridge;
                         self.state.tray_error = snapshot.error;
-                        self.state.tray_page = isle_render::pages::tray_page(&self.state);
+                        let (w, h, _) = isle_render::layout::expanded_size(TabPage::Tray);
+                        self.state.tray_page = isle_render::pages::tray_page(&self.state, w, h);
                     }
                     AppEvent::Audio(AudioEvent::Status(status)) => self.apply_audio(status),
                     AppEvent::Notifications(NotificationEvent::Batch { items, initial, present, badged,
@@ -3176,6 +3181,12 @@ mod control_tests {
         ], ..Default::default() });
         app.apply_ui_action(UiAction::SetOutput(1));
         assert_eq!(rx.try_recv().ok(), Some(AudioCommand::SetOutput("{fone}".into())));
+        app.apply_audio(AudioStatus { volume_pct: Some(50), inputs: vec![
+            isle_core::state::AudioOutput { id: "{mic}".into(), name: "Microfone".into(), is_default: true },
+            isle_core::state::AudioOutput { id: "{headset}".into(), name: "Headset".into(), is_default: false },
+        ], ..Default::default() });
+        app.apply_ui_action(UiAction::SetInput(1));
+        assert_eq!(rx.try_recv().ok(), Some(AudioCommand::SetOutput("{headset}".into())), "the microphone too");
     }
     #[test]
     fn a_countdown_ends_once_as_a_banner_that_waits_out_do_not_disturb() {
