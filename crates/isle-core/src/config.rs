@@ -287,6 +287,16 @@ pub struct PillOptions {
     pub notices_keys: u32,
     /// The page the island opens on (isle opens on Music; `#[serde(default)]` gives older configs it too).
     pub open_tab: crate::state::TabPage,
+    /// Mac Island & Dock 3.2–3.4, off by default as there: a "Copiar código" button on a notification
+    /// with a one-time code (islandCopyCodes); the timer and Pomodoro filling the pill as they run
+    /// (islandTimerFill); a control center button's right click opening its Windows page; a bubble
+    /// when Caps Lock, Num Lock or the keyboard's language changes; the wireless devices' batteries
+    /// (Bluetooth headsets, mice on a Compx receiver) in the control center and alerts.
+    pub copy_codes: bool,
+    pub timer_fill: bool,
+    pub control_right_click: bool,
+    pub lock_bubbles: bool,
+    pub device_battery: bool,
 }
 
 /// Port of kBannerSizes, kBannerWidths and kPillHeightPct* (mac-island 3.1.1).
@@ -371,6 +381,11 @@ impl Default for PillOptions {
             minimize_keys: 0,
             notices_keys: crate::shortcut::code(crate::shortcut::WIN, b'N'),
             open_tab: crate::state::TabPage::Media,
+            copy_codes: false,
+            timer_fill: false,
+            control_right_click: false,
+            lock_bubbles: false,
+            device_battery: false,
         }
     }
 }

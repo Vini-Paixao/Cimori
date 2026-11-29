@@ -179,6 +179,10 @@ pub fn choose_every_monitor(all: &[MonitorPlace], main: Option<&str>) -> Vec<Mon
     main_first(all.to_vec(), main)
 }
 
+/// ↑ and ↓ while an island has the keyboard, as `UiInput::Char` (private-use characters, never typed).
+pub const KEY_UP: char = '\u{F700}';
+pub const KEY_DOWN: char = '\u{F701}';
+
 /// What the windows tell the app, in logical pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiInput {
@@ -749,6 +753,11 @@ mod win {
             }
             WM_CHAR => {
                 push_raw(Raw::Char(hwnd.0 as isize, wparam.0 as u16));
+                LRESULT(0)
+            }
+            // The arrows have no WM_CHAR: ↑ and ↓ come as KEY_UP and KEY_DOWN (the history's cards).
+            WM_KEYDOWN if matches!(wparam.0, 0x26 | 0x28) => {
+                push_raw(Raw::Char(hwnd.0 as isize, if wparam.0 == 0x26 { KEY_UP } else { KEY_DOWN } as u16));
                 LRESULT(0)
             }
             WM_ACTIVATE => {

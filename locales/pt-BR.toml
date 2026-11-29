@@ -657,6 +657,11 @@ name = "Botões da central"
 desc = "Arraste para mudar a ordem, para fora para tirar"
 words = "wifi bluetooth botões"
 
+[pref.ui.control_right_click]
+name = "Clique direito abre a página do Windows"
+desc = "Wi-Fi, Bluetooth, Luz noturna, Hotspot, Modo avião, Projetar, Legendas e Acessibilidade abrem a página deles nas Configurações"
+words = "clique direito configurações windows página"
+
 [pref.control_mixer]
 name = "Volume por aplicativo"
 words = "mixer volume apps"
@@ -802,6 +807,21 @@ words = "banner aviso escondida oculta sumir chrome maximizada"
 name = "Tempo na tela"
 words = "banner segundos"
 
+[pref.ui.copy_codes]
+name = "Copiar códigos de verificação"
+desc = "Um aviso com um código de uso único (login, banco) ganha o botão Copiar código. O código não entra no histórico"
+words = "código verificação otp senha copiar 2fa"
+
+[pref.ui.lock_bubbles]
+name = "Caps Lock, Num Lock e idioma do teclado"
+desc = "Um aviso curto quando um deles muda"
+words = "caps lock num lock teclado idioma layout maiúsculas"
+
+[pref.ui.device_battery]
+name = "Bateria dos dispositivos sem fio"
+desc = "Fones Bluetooth e mouses 2.4 GHz com receptor Compx (Redragon 4K, Pulsar, ATK, VXE): a bateria no Controle, um aviso quando o fone conecta e outro quando ela cai abaixo de 20%, 10% e 5%"
+words = "bluetooth fone mouse bateria headset sem fio 2.4"
+
 [pref.notification_icons]
 name = "Ícones dos apps"
 words = "ícone app"
@@ -846,6 +866,11 @@ words = "pomodoro pausa"
 [pref.timer_default_secs]
 name = "Tempo padrão"
 words = "timer contagem"
+
+[pref.ui.timer_fill]
+name = "Encher a pílula com o timer"
+desc = "O timer e o Pomodoro enchem a pílula conforme o tempo passa: laranja no foco, verde na pausa"
+words = "timer pomodoro preencher barra progresso cor"
 
 [pref.ui.timer_on_line]
 name = "Timer na linha minimizada"
@@ -1423,7 +1448,8 @@ collapse = "Recolher"
 settings = "Configurações"
 mic_on = "Ativar microfone"
 mic_off = "Silenciar microfone"
-mic_device = "Usar {name} como microfone"
+output_menu = "Saída de áudio"
+mic_menu = "Microfone em uso"
 sound_on = "Ativar som"
 sound_off = "Silenciar som"
 mixer = "Mixer do Windows"
@@ -1465,6 +1491,8 @@ title = "Seus avisos"
 empty_title = "Tudo em dia por aqui."
 empty_sub = "Quando chegar um aviso, ele aparece aqui."
 reply_placeholder = "Digite uma resposta"
+copy_code = "Copiar código"
+code_copied = "Copiado"
 count.one = "{n} aviso"
 count.other = "{n} avisos"
 unread.one = "{n} não lido"
@@ -1489,6 +1517,12 @@ sign_out = "Sair"
 ask_restart = "Reiniciar agora?"
 ask_shut_down = "Desligar agora?"
 ask_sign_out = "Sair agora?"
+update_restart = "Atualizar e reiniciar"
+update_shut_down = "Atualizar e desligar"
+ask_update_restart = "Atualizar e reiniciar agora?"
+ask_update_shut_down = "Atualizar e desligar agora?"
+update = "Atualizar"
+others_signed_in = "Outras pessoas estão conectadas: para instalar as atualizações, elas precisam sair antes"
 
 [keys]
 space = "Espaço"
@@ -1502,9 +1536,21 @@ always = "Sempre"
 deny = "Negar"
 
 # The island's banners.
+[devices]
+mouse = "Mouse"
+
+[headset]
+connected = "Conectado"
+low = "Bateria fraca · {pct}%"
+
 [banner]
 volume = "Volume"
 muted = "Som silenciado"
+caps_lock = "Caps Lock"
+num_lock = "Num Lock"
+keyboard = "Teclado"
+on = "Ligado"
+off = "Desligado"
 
 [agent]
 done = "{name} concluiu"

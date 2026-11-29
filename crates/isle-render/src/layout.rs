@@ -67,6 +67,10 @@ pub fn viewport_hitboxes(canvas:f32,w:f32,h:f32,top:f32,s:&IslandState)->Vec<Hit
         if b.h<=0.||b.y<top||b.y+b.h>top+h+0.1{None}else{Some(b)}
     }).collect()
 }
+/// The output and microphone menus: at most this many rows, this tall.
+pub const MENU_ROWS: usize = 8;
+pub const MENU_ROW: f32 = 26.0;
+
 /// Every tab's panel: one size, so going from tab to tab does not resize the island.
 pub const PANEL: (f32, f32, f32) = (620.0, 470.0 - HEAD_SAVED, 28.0);
 /// Música and Bandeja were made for a shorter panel (380 and 390 under the old header): their content goes
@@ -276,39 +280,56 @@ pub fn expanded_hitboxes(canvas: f32, w: f32, h: f32, top: f32, s: &IslandState)
             if show_mic {
                 add(w - 54.0, vy, 34.0, 34.0, UiAction::ToggleMic);
             }
-            let outputs = if s.control_outputs && s.audio_outputs.len() > 1 {
-                s.audio_outputs.len().min(8)
-            } else {
-                0
-            };
-            let chip = (w - 40.0) / 4.0;
-            for i in 0..outputs {
-                add(
-                    20.0 + (i % 4) as f32 * chip,
-                    vy + 41.0 + (i / 4) as f32 * 27.0,
-                    chip - 6.0,
-                    24.0,
-                    UiAction::SetOutput(i),
-                );
+            // Keep the list by its picker, opening upward when it runs out of room below.
+            let picker_y = vy + 41.0;
+            let half = (w - 46.0) / 2.0;
+            let lists = [(false, s.audio_outputs.len()), (true, s.audio_inputs.len())];
+            let pickers = s.control_outputs && lists.iter().any(|(_, n)| *n > 0);
+            let mut menu = Vec::new();
+            if pickers {
+                for (k, (input, n)) in lists.into_iter().enumerate().filter(|(_, (_, n))| *n > 0) {
+                    let x = 20.0 + k as f32 * (half + 6.0);
+                    add(x, picker_y, half, 26.0, UiAction::AudioMenu(input));
+                    if s.audio_menu == Some(input) {
+                        let n = n.min(MENU_ROWS);
+                        let below = picker_y + 30.0;
+                        let top = if below + n as f32 * MENU_ROW <= h - 12.0 { below } else { picker_y - 4.0 - n as f32 * MENU_ROW };
+                        for i in 0..n {
+                            menu.push((x, top + i as f32 * MENU_ROW, half, MENU_ROW, if input { UiAction::SetInput(i) } else { UiAction::SetOutput(i) }));
+                        }
+                    }
+                }
             }
-            // The microphones on their own row under the outputs, a mic on each chip.
-            let inputs = if s.control_outputs && s.audio_inputs.len() > 1 { s.audio_inputs.len().min(4) } else { 0 };
-            let inputs_y = vy + 41.0 + outputs.div_ceil(4) as f32 * 27.0;
-            for i in 0..inputs {
-                add(20.0 + i as f32 * chip, inputs_y, chip - 6.0, 24.0, UiAction::SetInput(i));
+            // The wireless devices' batteries, across the panel (ui.device_battery).
+            let devices_y = picker_y + if pickers { 32.0 } else { 0.0 };
+            let devices = if s.ui.device_battery { s.devices.len().min(4) } else { 0 };
+            let dw = (w - 40.0 + 6.0) / devices.max(1) as f32;
+            for i in 0..devices {
+                add(20.0 + i as f32 * dw, devices_y, dw - 6.0, 24.0, UiAction::Device(i));
             }
-            let by = vy + 40.0 + (outputs.div_ceil(4) + inputs.div_ceil(4)) as f32 * 27.0;
+            let by = vy + 40.0 + if pickers { 32.0 } else { 0.0 } + if devices > 0 { 28.0 } else { 0.0 };
             if s.control_mixer {
                 add(w - 54.0, by, 34.0, 24.0, UiAction::OpenMixer);
             }
             add(if s.control_mixer { w - 62.0 - ew } else { w - 20.0 - ew }, by, ew, 24.0, UiAction::EditControls);
-            let capacity = if s.control_mixer { ((h - 15.0 - by - 30.0) / 27.0).floor().max(0.0) as usize } else { 0 };
+            let app_top = by + 28.0;
+            let app_height = 24.0;
+            let app_step = 27.0;
+            let capacity = if s.control_mixer {
+                let steps_after_first = ((h - 15.0 - app_top - app_height) / app_step).floor();
+                (steps_after_first + 1.0).max(0.0) as usize
+            } else {
+                0
+            };
             for i in 0..s.app_volumes.len().min(capacity) {
-                let y = by + 28.0 + i as f32 * 27.0;
-                add(156.0, y, 26.0, 24.0, UiAction::AppMute(i));
+                let y = app_top + i as f32 * app_step;
+                add(156.0, y, 26.0, app_height, UiAction::AppMute(i));
                 let right = if s.ui.volume_percent { 74.0 } else { 20.0 };
-                add(192.0, y, w - 192.0 - right, 24.0, UiAction::AppVolume(i, 0));
+                add(192.0, y, w - 192.0 - right, app_height, UiAction::AppVolume(i, 0));
             }
+            // The open list is clicked (and drawn) over what it covers.
+            let menu = menu.into_iter().map(|(x, y, bw, bh, action)| HitBox { x: left + x, y: top + y, w: bw, h: bh, action });
+            boxes.splice(0..0, menu);
         }
         TabPage::Weather => {
             let dw = (w - 40.0) / 7.0;
@@ -383,14 +404,14 @@ pub fn expanded_hitboxes(canvas: f32, w: f32, h: f32, top: f32, s: &IslandState)
                         UiAction::ReplyNotification(n.id, n.arrival_ms),
                     );
                     add(w - 58.0, y + 35.0, 28.0, 24.0, UiAction::SendReply);
-                } else if n.can_reply() {
-                    add(
-                        w - 60.0,
-                        y + 35.0,
-                        30.0,
-                        24.0,
-                        UiAction::ReplyNotification(n.id, n.arrival_ms),
-                    );
+                } else {
+                    if n.can_reply() {
+                        add(w - 60.0, y + 35.0, 30.0, 24.0, UiAction::ReplyNotification(n.id, n.arrival_ms));
+                    }
+                    if s.ui.copy_codes && n.one_time_code().is_some() {
+                        let right = if n.can_reply() { w - 66.0 } else { w - 30.0 };
+                        add(right - crate::pages::CODE_CHIP_W, y + 35.0, crate::pages::CODE_CHIP_W, 24.0, UiAction::CopyCode(n.id, n.arrival_ms));
+                    }
                 }
                 add(
                     20.0,
@@ -587,7 +608,7 @@ pub fn expanded_hitboxes(canvas: f32, w: f32, h: f32, top: f32, s: &IslandState)
         TabPage::Media => {}
         TabPage::Power => {
             // Port of PowerPanel's rows (mac-island 3.1.1), side by side under the tabs.
-            let actions = s.power.shown(s.hibernate_allowed);
+            let actions = s.power.shown(s.hibernate_allowed, s.updates_waiting);
             let cell = (w - 40.0) / actions.len().max(1) as f32;
             for (i, a) in actions.into_iter().enumerate() {
                 add(20.0 + i as f32 * cell, BODY + 6.0, cell - 8.0, 78.0, UiAction::Power(a));

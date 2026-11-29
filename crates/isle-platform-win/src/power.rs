@@ -26,6 +26,26 @@ pub fn exit_flags(action: PowerAction, fast_startup: bool) -> Option<(u32, bool)
     }
 }
 
+/// Port of UpdatesWaiting (mac-island 3.4.0): Windows Update's and the servicing stack's keys, there
+/// until the restart that installs what waits (the Start menu's "Update and shut down").
+pub fn updates_waiting() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Registry::{RegCloseKey, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY};
+        use windows::core::w;
+        [w!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired"),
+         w!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending")]
+            .into_iter().any(|path| unsafe {
+                let mut key = HKEY::default();
+                let open = RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ | KEY_WOW64_64KEY, &mut key).is_ok();
+                if open { let _ = RegCloseKey(key); }
+                open
+            })
+    }
+    #[cfg(not(windows))]
+    { false }
+}
+
 /// Whether Windows can hibernate now (the menu offers Hibernate only then).
 pub fn hibernate_allowed() -> bool {
     #[cfg(windows)]
@@ -120,6 +140,24 @@ mod win {
                     anyhow::ensure!(!hibernate, "{}", tr("errors.hibernate"));
                     // Modern Standby sleeps by turning the screen off, as Start → Suspender does.
                     unsafe { PostMessageW(HWND_BROADCAST, WM_SYSCOMMAND, WPARAM(SC_MONITORPOWER as usize), LPARAM(2))? };
+                }
+            }
+            PowerAction::UpdateRestart | PowerAction::UpdateShutDown => {
+                // Port of RunPowerAction's (mac-island 3.4.0): the updates installed as Windows restarts or
+                // shuts down, as the Start menu does; with other accounts signed in, nothing and why;
+                // failing otherwise, the plain action.
+                use windows::Win32::System::Shutdown::{InitiateShutdownW, SHUTDOWN_FLAGS, SHUTDOWN_INSTALL_UPDATES,
+                    SHUTDOWN_POWEROFF, SHUTDOWN_RESTART, SHTDN_REASON_MAJOR_OPERATINGSYSTEM, SHTDN_REASON_MINOR_UPGRADE};
+                let restart = action == PowerAction::UpdateRestart;
+                enable_shutdown_privilege();
+                let flags = SHUTDOWN_INSTALL_UPDATES | if restart { SHUTDOWN_RESTART } else { SHUTDOWN_POWEROFF };
+                let error = unsafe { InitiateShutdownW(None, None, 0, SHUTDOWN_FLAGS(flags.0),
+                    SHTDN_REASON_MAJOR_OPERATINGSYSTEM | SHTDN_REASON_MINOR_UPGRADE | SHTDN_REASON_FLAG_PLANNED) };
+                const ERROR_SHUTDOWN_USERS_LOGGED_ON: u32 = 1190;
+                match error {
+                    0 => {}
+                    ERROR_SHUTDOWN_USERS_LOGGED_ON => anyhow::bail!("{}", tr("power.others_signed_in")),
+                    _ => return run(if restart { PowerAction::Restart } else { PowerAction::ShutDown }),
                 }
             }
             _ => {

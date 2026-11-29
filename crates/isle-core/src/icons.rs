@@ -71,10 +71,12 @@ pub enum Icon {
     Battery,
     Gauge,
     Minus,
+    Mouse,
+    Headphones,
 }
 pub struct IconInfo { pub glyph: u32, pub name: &'static str, pub names: [Option<&'static str>; 9] }
 impl Icon {
-    pub const ALL: [Self; 65] = [Self::Wifi,Self::Bluetooth,Self::NightLight,Self::Project,Self::Cast,Self::Captions,Self::Accessibility,Self::TaskManager,Self::Explorer,Self::Spark,Self::Controls,Self::Calendar,Self::Sun,Self::Music,Self::Bell,Self::Timer,Self::Tray,Self::Up,Self::Down,Self::Left,Self::Right,Self::Close,Self::Plus,Self::Send,Self::Stop,Self::Reset,Self::Trash,Self::Mic,Self::MicOff,Self::Volume,Self::VolumeOff,Self::Play,Self::Pause,Self::Prev,Self::Next,Self::Message,Self::Folder,Self::Clipboard,Self::Usb,Self::Pill,Self::Palette,Self::Monitor,Self::EyeOff,Self::Wave,Self::Keyboard,Self::Download,Self::Info,Self::Search,Self::Gear,Self::Power,Self::Moon,Self::Restart,Self::Lock,Self::SignOut,Self::Airplane,Self::Hotspot,Self::Contrast,Self::Crop,Self::Calculator,Self::Smile,Self::Desktop,Self::WinKey,Self::Battery,Self::Gauge,Self::Minus];
+    pub const ALL: [Self; 67] = [Self::Wifi,Self::Bluetooth,Self::NightLight,Self::Project,Self::Cast,Self::Captions,Self::Accessibility,Self::TaskManager,Self::Explorer,Self::Spark,Self::Controls,Self::Calendar,Self::Sun,Self::Music,Self::Bell,Self::Timer,Self::Tray,Self::Up,Self::Down,Self::Left,Self::Right,Self::Close,Self::Plus,Self::Send,Self::Stop,Self::Reset,Self::Trash,Self::Mic,Self::MicOff,Self::Volume,Self::VolumeOff,Self::Play,Self::Pause,Self::Prev,Self::Next,Self::Message,Self::Folder,Self::Clipboard,Self::Usb,Self::Pill,Self::Palette,Self::Monitor,Self::EyeOff,Self::Wave,Self::Keyboard,Self::Download,Self::Info,Self::Search,Self::Gear,Self::Power,Self::Moon,Self::Restart,Self::Lock,Self::SignOut,Self::Airplane,Self::Hotspot,Self::Contrast,Self::Crop,Self::Calculator,Self::Smile,Self::Desktop,Self::WinKey,Self::Battery,Self::Gauge,Self::Minus,Self::Mouse,Self::Headphones];
     // Port of FindIcon (mac-island 3.1.1); UI variants use the nearest existing glyph.
     pub fn info(self) -> &'static IconInfo { match self {
         Self::Wifi => &IconInfo { glyph: 0xE701, name: "wifi", names: [Some("wifi_1"),Some("wifi-outline"),Some("wifi"),Some("wifi"),Some("wifi-high"),Some("wifi"),Some("wifi"),Some("wifi"),Some("wifi")] },
@@ -142,6 +144,8 @@ impl Icon {
         Self::WinKey => &IconInfo { glyph: 0xE770, name: "system", names: [Some("desktop"),Some("desktop-outline"),Some("monitor-cog"),Some("device-desktop-cog"),Some("monitor"),Some("settings_applications"),Some("display"),Some("computer"),Some("computer-desktop")] },
         Self::Battery => &IconInfo { glyph: 0xE83F, name: "battery", names: [Some("battery_10"),Some("battery-full-outline"),Some("battery-full"),Some("battery-4"),Some("battery-full"),Some("battery_full"),Some("battery-full"),Some("battery-full"),Some("battery-100")] },
         Self::Gauge => &IconInfo { glyph: 0xEC48, name: "power-mode", names: [Some("gauge"),Some("speedometer-outline"),Some("gauge"),Some("gauge"),Some("gauge"),Some("speed"),Some("speedometer"),Some("dashboard-speed"),None] },
+        Self::Mouse => &IconInfo { glyph: 0xE962, name: "mouse", names: [None,None,Some("mouse"),Some("mouse"),Some("mouse"),Some("mouse"),Some("mouse"),Some("mouse"),None] },
+        Self::Headphones => &IconInfo { glyph: 0xE7F6, name: "headphones", names: [Some("headphones"),Some("headset-outline"),Some("headphones"),Some("headphones"),Some("headphones"),Some("headphones"),Some("headphones"),Some("headset"),None] },
         Self::Minus => &IconInfo { glyph: 0xE738, name: "remove", names: [Some("subtract"),Some("remove-outline"),Some("minus"),Some("minus"),Some("minus"),Some("remove"),Some("subtract"),Some("minus"),Some("minus")] },
     } }
 }

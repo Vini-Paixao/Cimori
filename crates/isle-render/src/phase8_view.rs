@@ -229,6 +229,9 @@ impl PillRenderer {
                             self.phase8_thumbnail(thumb, x + 25., ry + 3., 34.);
                             self.clipped_label(&row.label, x + 66., ry + 12., w - 300., 12., Weight::Medium, white());
                         } else { self.phase8_row(&row.label, x, ry, w, 40., 200.); }
+                        if view.clipboard_selected == Some(i) {
+                            self.round(x + 20., ry + 8., 3., 24., 1.5, accent());
+                        }
                     }
                     !view.clipboard.is_empty()
                 }

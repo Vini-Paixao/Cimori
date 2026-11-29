@@ -427,6 +427,7 @@ impl IsleApp {
         let view = &mut self.state.phase8;
         view.clipboard_has_recent = self.phase8.history.items().iter().any(|item| !item.pinned);
         let query = view.clipboard_query.trim().to_lowercase();
+        view.clipboard_selected = None;
         view.clipboard = self
             .phase8
             .history
@@ -823,6 +824,7 @@ impl IsleApp {
     pub(super) fn close_clipboard_search(&mut self) {
         self.phase8.clipboard_search_window = None;
         self.state.phase8.clipboard_searching = false;
+        self.state.phase8.clipboard_selected = None;
     }
 
     pub(super) fn sync_clipboard_search(&mut self) {
@@ -840,20 +842,46 @@ impl IsleApp {
         if !self.clipboard_search_on(island) {
             return false;
         }
+        // isle 1.7.2: the arrows choose a card, also among those a search shows; Enter pastes it; Esc
+        // clears the search, then closes.
+        let view = &mut self.state.phase8;
+        let rows = view.clipboard.len();
+        match ch {
+            isle_render::window::KEY_UP | isle_render::window::KEY_DOWN => {
+                if rows > 0 {
+                    let next = match view.clipboard_selected {
+                        None => 0,
+                        Some(i) if ch == isle_render::window::KEY_DOWN => (i + 1).min(rows - 1),
+                        Some(i) => i.saturating_sub(1),
+                    };
+                    view.clipboard_selected = Some(next);
+                    view.clipboard_page = next / isle_core::phase8::ROWS_PER_PAGE;
+                }
+                return true;
+            }
+            '\r' => {
+                let chosen = view.clipboard_selected.and_then(|i| view.clipboard.get(i)).map(|row| row.id);
+                self.close_clipboard_search();
+                self.overlay.release_keyboard();
+                if let Some(id) = chosen {
+                    self.copy_clip(id);
+                }
+                return true;
+            }
+            '\u{1b}' if !view.clipboard_query.is_empty() => view.clipboard_query.clear(),
+            '\u{1b}' => {
+                self.close_clipboard_search();
+                self.overlay.release_keyboard();
+                return true;
+            }
+            _ => {}
+        }
         let query = &mut self.state.phase8.clipboard_query;
         match ch {
             '\u{8}' => {
                 query.pop();
             }
-            '\u{1b}' => {
-                query.clear();
-                self.close_clipboard_search();
-                self.overlay.release_keyboard();
-            }
-            '\r' => {
-                self.close_clipboard_search();
-                self.overlay.release_keyboard();
-            }
+            '\u{1b}' => {}
             c if !c.is_control() && query.chars().count() < 80 => query.push(c),
             _ => return true,
         }
@@ -1302,9 +1330,19 @@ mod tests {
         }
         assert_eq!(app.state.phase8.clipboard.len(), 1);
         assert_eq!(app.state.phase8.clipboard[0].id, id);
+        // Esc clears the search, then closes it.
         assert!(app.clipboard_search_input(0, '\u{1b}'));
         assert_eq!(app.state.phase8.clipboard.len(), 2);
+        assert!(app.state.phase8.clipboard_searching);
+        // The arrows choose a card, within the list's ends.
+        use isle_render::window::{KEY_DOWN, KEY_UP};
+        for ch in [KEY_DOWN, KEY_DOWN, KEY_DOWN] { assert!(app.clipboard_search_input(0, ch)); }
+        assert_eq!(app.state.phase8.clipboard_selected, Some(1));
+        assert!(app.clipboard_search_input(0, KEY_UP));
+        assert_eq!(app.state.phase8.clipboard_selected, Some(0));
+        assert!(app.clipboard_search_input(0, '\u{1b}'));
         assert!(!app.state.phase8.clipboard_searching);
+        assert_eq!(app.state.phase8.clipboard_selected, None);
         app.phase8_action(0, Phase8Action::FilterPinnedClips);
         assert_eq!(app.state.phase8.clipboard.len(), 1);
         assert_eq!(app.state.phase8.clipboard[0].id, id);

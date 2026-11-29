@@ -235,6 +235,15 @@ pub struct IsleApp {
     /// The Timer tab's countdown and stopwatch (the Pomodoro is `pomodoro`).
     countdown: isle_core::timers::Countdown,
     stopwatch: isle_core::timers::Stopwatch,
+    /// The mice on Compx receivers last read, and whether they are read (`ui.device_battery`).
+    wireless: Vec<isle_platform_win::wireless_battery::WirelessBattery>,
+    wireless_on: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The Bluetooth headsets last heard of (None until the first list: those were there before Cimori
+    /// opened, not just connected), and their low-battery warnings (isle's DeviceBatteries).
+    headsets: Option<Vec<audio_osd::Headset>>,
+    device_batteries: isle_core::battery::DeviceBatteries,
+    /// When a Pomodoro phase or the timer last ended, and whether it was a break (the fill's pulse).
+    timer_end: Option<(i64, bool)>,
     /// The next agenda event's countdown (refreshed each minute), shown when no timer runs.
     agenda_countdown: Option<String>,
     /// Reminders and timer ends waiting for the main island: shown one at a time (title, text,
@@ -338,6 +347,7 @@ fn titled(provider: &str, doing: &str, project: &str) -> String {
 impl IsleApp {
     pub fn new(config: IsleConfig) -> Self {
         let config = config.sanitized();
+        let device_battery = config.ui.device_battery;
         // The tests keep the texts they were written against (pt-BR), whatever this PC's language.
         if !cfg!(test) { isle_platform_win::locale::apply_language(&config.language); }
         SYSTEM_ZONE.store(config.timezone_system, std::sync::atomic::Ordering::Relaxed);
@@ -399,6 +409,11 @@ impl IsleApp {
             settings_path: None,
             countdown: isle_core::timers::Countdown::new(config_timer_ms),
             stopwatch: Default::default(),
+            timer_end: None,
+            headsets: None,
+            wireless: Vec::new(),
+            wireless_on: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(device_battery)),
+            device_batteries: Default::default(),
             agenda_countdown: None,
             alerts: Default::default(),
             alert_banner: None,
@@ -543,10 +558,12 @@ impl IsleApp {
     pub fn refresh_timers(&mut self, now_ms: i64) {
         use isle_core::timers::clock;
         if let Some(t) = self.pomodoro.tick(now_ms) {
+            self.timer_end = Some((now_ms, t.finished != Phase::Focus));
             let text = tr(if t.finished == Phase::Focus { "focus.focus_done" } else { "focus.break_done" });
             self.alert(tr("focus.pomodoro"), text, Some(TabPage::Timer));
         }
         if self.countdown.tick(now_ms) {
+            self.timer_end = Some((now_ms, false));
             self.alert(tr("focus.timer"), tr("focus.time_up"), Some(TabPage::Timer));
         }
         // isle's reminders are kept until shown: one due while the island was closed shows now.
@@ -593,6 +610,17 @@ impl IsleApp {
         let stopwatch = (elapsed > 0).then(|| format!("{} {}", tr("focus.stopwatch"), clock(elapsed, false)));
         let first = |next_only: bool| ending.iter().filter(|e| !next_only || e.2).min_by_key(|e| e.0).map(|e| e.1.clone());
         self.state.timer_text = first(false).or_else(|| stopwatch.clone());
+        // The pill's fill (mac-island 3.4.0): the timer or Pomodoro, never the stopwatch.
+        use isle_core::timers::TimerFill;
+        let mut fills = Vec::new();
+        if p.phase != Phase::Idle {
+            fills.extend(TimerFill::of(p.remaining_ms, p.duration_ms, p.running, p.phase != Phase::Focus).map(|f| (p.remaining_ms, f)));
+        }
+        if self.countdown.started() {
+            let left = self.countdown.remaining(now_ms);
+            fills.extend(TimerFill::of(left, self.countdown.duration_ms, self.countdown.running(), false).map(|f| (left, f)));
+        }
+        self.state.timer_fill = TimerFill::pick(self.timer_end, now_ms, &fills);
         let stopwatch = stopwatch.filter(|_| self.config.countdown_timer);
         self.state.next_countdown_text = first(true).or(stopwatch).or_else(|| self.agenda_countdown.clone());
     }
@@ -640,6 +668,7 @@ impl IsleApp {
             self.refresh_settings_view();
         }
         if old.icon_pack != c.icon_pack || old.icon_folder != c.icon_folder { self.start_icons(); }
+        self.wireless_on.store(c.ui.device_battery, std::sync::atomic::Ordering::Relaxed);
         if !c.ui.arrow_pins || !c.auto_hide { for island in &mut self.islands { island.pinned = false; } }
         isle_render::set_accent(c.accent_rgb);
         SYSTEM_ZONE.store(c.timezone_system, std::sync::atomic::Ordering::Relaxed);
@@ -1063,22 +1092,119 @@ impl IsleApp {
         self.state.app_volumes = status.apps;
         self.state.audio_outputs = status.outputs;
         self.state.audio_inputs = status.inputs;
+        if changed {
+            let subtitle = if status.muted { tr("banner.muted").into() } else { format!("{}%", self.state.volume_pct) };
+            self.quick_banner(tr("banner.volume"), subtitle);
+        }
+    }
+
+    /// A short banner for two seconds (the volume, a lock key, the keyboard's language), only over the
+    /// closed pill or another of these: never over a panel, a notification or a card.
+    fn quick_banner(&mut self, title: &str, subtitle: String) {
+        let quick = ["banner.volume", "banner.caps_lock", "banner.num_lock", "banner.keyboard"].map(tr);
+        let headsets: Vec<&str> = self.headsets.iter().flatten().map(|h| h.name.as_str()).collect();
         let main = &mut self.islands[0];
         let can_show = matches!(main.mode, PillMode::CompactBar | PillMode::Minimized)
-            || matches!(&main.mode, PillMode::AlertBanner { title, .. } if title == tr("banner.volume"));
-        if changed && can_show {
-            main.mode = PillMode::AlertBanner { title: tr("banner.volume").into(),
-                subtitle: if status.muted { tr("banner.muted").into() } else { format!("{}%", self.state.volume_pct) },
-            };
-            let (w, h) = self.config.ui.banner_px();
-            let k = self.config.ui.banner_scale();
-            main.morph(((w * 300.0 / 440.0).round(), h, 20.0 * k));
-            self.banner_until = Some(Instant::now() + Duration::from_secs(2));
+            || matches!(&main.mode, PillMode::AlertBanner { title, .. } if quick.contains(&title.as_str()) || headsets.contains(&title.as_str()));
+        if !can_show {
+            return;
+        }
+        main.mode = PillMode::AlertBanner { title: title.into(), subtitle };
+        let (w, h) = self.config.ui.banner_px();
+        let k = self.config.ui.banner_scale();
+        main.morph(((w * 300.0 / 440.0).round(), h, 20.0 * k));
+        self.banner_until = Some(Instant::now() + Duration::from_secs(2));
+    }
+
+    /// The Bluetooth headsets (mac-island 3.2–3.4, `ui.device_battery`): one that connects says so with
+    /// its battery ("Conectado · 80%"); one going under 20, 10 and 5% says so once each on the way down.
+    fn apply_headsets(&mut self, now: Vec<audio_osd::Headset>) {
+        let first = self.headsets.is_none();
+        let before = self.headsets.take().unwrap_or_default();
+        for gone in before.iter().filter(|h| !now.iter().any(|n| n.address == h.address)) {
+            self.device_batteries.forget(&gone.address);
+        }
+        if self.config.ui.device_battery {
+            for headset in &now {
+                match before.iter().find(|h| h.address == headset.address) {
+                    None if first => {}
+                    None => {
+                        let mut text = tr("headset.connected").to_owned();
+                        if let Some(percent) = headset.percent { text = format!("{text}  ·  {percent}%"); }
+                        self.quick_banner(&headset.name, text);
+                    }
+                    Some(old) => {
+                        let level = match (old.percent, headset.percent) {
+                            (Some(was), Some(is)) => self.device_batteries.reading(&headset.address, was, is),
+                            _ => None,
+                        };
+                        if let Some(level) = level {
+                            let text = isle_core::i18n::trf("headset.low", &[("pct", &level.to_string())]);
+                            self.alert(&headset.name, &text, None);
+                        }
+                    }
+                }
+            }
+        }
+        self.headsets = Some(now);
+        self.refresh_devices();
+    }
+
+    /// The mice on Compx receivers read again: their low battery said once per level, as a headset's.
+    fn apply_wireless(&mut self, now: Vec<isle_platform_win::wireless_battery::WirelessBattery>) {
+        if self.config.ui.device_battery {
+            for mouse in &now {
+                let key = format!("mouse:{}", mouse.key);
+                let was = self.wireless.iter().find(|m| m.key == mouse.key).map(|m| m.percent);
+                if let Some(level) = was.filter(|_| !mouse.charging).and_then(|was| self.device_batteries.reading(&key, was, mouse.percent)) {
+                    let text = isle_core::i18n::trf("headset.low", &[("pct", &level.to_string())]);
+                    self.alert(tr("devices.mouse"), &text, Some(TabPage::ControlCenter));
+                }
+            }
+        }
+        self.wireless = now;
+        self.refresh_devices();
+    }
+
+    /// The control center's battery row: the mice, then the headsets that tell their level.
+    fn refresh_devices(&mut self) {
+        use isle_core::state::DeviceBattery;
+        let several = self.wireless.len() > 1;
+        use isle_core::state::DeviceKind;
+        let mice = self.wireless.iter().enumerate().map(|(i, m)| DeviceBattery { kind: DeviceKind::Mouse,
+            name: if several { format!("{} {}", tr("devices.mouse"), i + 1) } else { tr("devices.mouse").into() },
+            percent: m.percent, charging: m.charging,
+        });
+        let headsets = self.headsets.iter().flatten().filter_map(|h| h.percent.map(|percent| DeviceBattery { kind: DeviceKind::Headset,
+            name: h.name.clone(), percent, charging: false,
+        }));
+        self.state.devices = mice.chain(headsets).collect();
+    }
+
+    /// Caps Lock, Num Lock or the keyboard's language changed (mac-island 3.2–3.4's bubbles).
+    fn apply_keyboard(&mut self, event: isle_platform_win::keyboard_state::KeyboardEvent) {
+        use isle_platform_win::keyboard_state::KeyboardEvent;
+        if !self.config.ui.lock_bubbles {
+            return;
+        }
+        let on = |on: bool| tr(if on { "banner.on" } else { "banner.off" }).to_owned();
+        match event {
+            KeyboardEvent::CapsLock(state) => self.quick_banner(tr("banner.caps_lock"), on(state)),
+            KeyboardEvent::NumLock(state) => self.quick_banner(tr("banner.num_lock"), on(state)),
+            KeyboardEvent::Language(name) => self.quick_banner(tr("banner.keyboard"), name),
         }
     }
 
     pub fn apply_ui_action_on(&mut self, island: usize, action: UiAction) {
+        // The output or microphone list closes with any other click.
+        if !matches!(action, UiAction::AudioMenu(_) | UiAction::SetOutput(_) | UiAction::SetInput(_)) {
+            self.state.audio_menu = None;
+        }
         match action {
+            UiAction::AudioMenu(input) => {
+                let list = if input { &self.state.audio_inputs } else { &self.state.audio_outputs };
+                self.state.audio_menu = (self.state.audio_menu != Some(input) && list.len() > 1).then_some(input);
+            }
             UiAction::Phase8(action) => self.phase8_action(island, action),
             UiAction::AiOpen | UiAction::AiBack | UiAction::AiInput | UiAction::AiSend | UiAction::AiStop | UiAction::AiNew | UiAction::AiProvider(_) | UiAction::AiScroll(_) | UiAction::AiIdea(_) | UiAction::AiRun | UiAction::AiDeny => self.ai_action(island,action),
             UiAction::ReplyNotification(id, arrival) => {
@@ -1096,6 +1222,17 @@ impl IsleApp {
                 if let Err(err) = self.overlay.take_keyboard(island) { tracing::warn!("resposta: {err:#}"); }
             }
             UiAction::SendReply => self.send_reply(),
+            UiAction::CopyCode(id, arrival) => {
+                // Port of Island::CopyCode (mac-island 3.4.0): the banner's or the list's notification.
+                let code = self.state.notification_banner.iter().chain(self.state.notifications.ordered())
+                    .find(|n| n.id == id && n.arrival_ms == arrival).and_then(|n| n.one_time_code());
+                let copied = code.is_some_and(|code| cfg!(test) || self.overlay.native_window()
+                    .is_some_and(|hwnd| isle_platform_win::clipboard::copy_secret(hwnd, &code).is_ok()));
+                if copied {
+                    self.state.code_copied = Some((id, arrival, self.state.now_ms));
+                    self.state.notifications.mark_read(id, arrival);
+                }
+            }
             UiAction::ReadNotification(id, arrival) => {
                 self.state.notifications.mark_read(id, arrival);
                 // Like the mod's panel: a click opens the notification in its app (not in tests).
@@ -1221,9 +1358,12 @@ impl IsleApp {
             UiAction::Control(tile) => self.activate_control(island, tile),
             UiAction::OpenMixer => self.send_control(ControlCommand::OpenMixer),
             UiAction::SetOutput(i) => {
+                self.state.audio_menu = None;
                 if let Some(output) = self.state.audio_outputs.get(i) { self.send_audio(AudioCommand::SetOutput(output.id.clone())); }
             }
+            UiAction::Device(_) => {}
             UiAction::SetInput(i) => {
+                self.state.audio_menu = None;
                 if let Some(input) = self.state.audio_inputs.get(i) { self.send_audio(AudioCommand::SetOutput(input.id.clone())); }
             }
             UiAction::SetVolume(pct) => self.send_audio(AudioCommand::SetVolume(pct)),
@@ -1303,7 +1443,8 @@ impl IsleApp {
     /// once unless it asks first; otherwise its menu opens.
     fn open_power(&mut self, island: usize) {
         let power = self.config.power;
-        match power.only(self.state.hibernate_allowed) {
+        self.state.updates_waiting = !cfg!(test) && isle_platform_win::power::updates_waiting();
+        match power.only(self.state.hibernate_allowed, self.state.updates_waiting) {
             Some(only) if !power.asks(only) => self.run_power(island, only),
             _ => {
                 self.state.power_confirm = None;
@@ -1781,6 +1922,11 @@ impl IsleApp {
                 self.state.mode = mode;
                 match hit_test_action(x as i32,y as i32,CANVAS_MAX_WIDTH,w,h,self.config.top_gap(),&self.state) {
                     Some(UiAction::TrayClick(index,_)) => self.apply_ui_action_on(window,UiAction::TrayClick(index,true)),
+                    // A control center button's page in Windows' Settings (mac-island 3.4.0, off by default).
+                    Some(UiAction::Control(tile)) if self.config.ui.control_right_click && tile.settings_page().is_some() => {
+                        if matches!(self.island(window).mode, PillMode::Expanded(_)) { self.island(window).toggle(None); }
+                        isle_platform_win::files::shell_open(tile.settings_page().unwrap_or_default());
+                    }
                     // Anywhere else on the pill: the settings (the mod's right click opens its menu).
                     Some(_) => self.open_settings(),
                     None => {}
@@ -1870,6 +2016,8 @@ impl IsleApp {
                 self.island(window).hover(inside, options);
             }
             UiInput::Char { window, ch } if self.clipboard_search_input(window, ch) => {},
+            // The arrows mean something only in the history's search.
+            UiInput::Char { ch: isle_render::window::KEY_UP | isle_render::window::KEY_DOWN, .. } => {}
             UiInput::Char { window, ch } if self.reminder_typing => {
                 // A reminder's text, while its field has the keyboard in that island's Timer tab.
                 if window != self.reply_window || self.islands.get(window).is_none_or(|i| i.mode != PillMode::Expanded(TabPage::Timer)) {
@@ -1958,6 +2106,18 @@ impl IsleApp {
             let ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
             sleep = sleep.min(Duration::from_millis(1000 - ms % 1000 + 5));
         }
+        // The timer's fill pulsing after an end, then gone.
+        if let Some(at) = self.state.timer_fill.and_then(|f| f.done_at).filter(|_| self.config.ui.timer_fill && self.islands.iter().any(|i| matches!(i.mode, PillMode::CompactBar | PillMode::Minimized))) {
+            let left = isle_core::timers::FILL_DONE_MS - (self.state.now_ms - at);
+            if left > 0 {
+                sleep = sleep.min(Duration::from_millis(if isle_render::window::animations_enabled() { 33 } else { left as u64 + 5 }));
+            }
+        }
+        // A copied code's "Copiado" going back to "Copiar código".
+        if let Some((_, _, at)) = self.state.code_copied {
+            let left = 2000 - (self.state.now_ms - at);
+            if left > 0 { sleep = sleep.min(Duration::from_millis(left as u64 + 5)); }
+        }
         // The song's next line, and its progress, while a media tab shows them.
         let media_open = self.islands.iter().any(|i| i.mode == PillMode::Expanded(TabPage::Media));
         let compact_visible = self.islands.iter().any(|i| i.mode == PillMode::CompactBar);
@@ -2018,6 +2178,10 @@ impl IsleApp {
         let waker = Waker::for_this_thread();
         let (tx, rx) = std::sync::mpsc::channel::<AppEvent>();
         let (audio, chat) = spawn_services(rt, &self.config, self.state.dnd_active, tx.clone(), waker.clone())?;
+        {
+            let (tx, waker) = (tx.clone(), waker.clone());
+            isle_platform_win::wireless_battery::spawn(self.wireless_on.clone(), move |mice| send(&tx, &waker, AppEvent::Wireless(mice)));
+        }
         self.services = Some(Services { rt: rt.handle().clone(), tx: tx.clone(), waker: waker.clone() });
         self.start_icons();
         self.start_modules();
@@ -2067,6 +2231,9 @@ impl IsleApp {
                         self.state.tray_page = isle_render::pages::tray_page(&self.state, w, h);
                     }
                     AppEvent::Audio(AudioEvent::Status(status)) => self.apply_audio(status),
+                    AppEvent::Keyboard(event) => self.apply_keyboard(event),
+                    AppEvent::Audio(AudioEvent::Headsets(now)) => self.apply_headsets(now),
+                    AppEvent::Wireless(mice) => self.apply_wireless(mice),
                     AppEvent::Notifications(NotificationEvent::Batch { items, initial, present, badged,
                     }) => {
                         self.apply_notifications(items,initial);
@@ -2195,6 +2362,8 @@ enum AppEvent {
     Notifications(NotificationEvent),
     Hook(HookEvent),
     Audio(AudioEvent),
+    Keyboard(isle_platform_win::keyboard_state::KeyboardEvent),
+    Wireless(Vec<isle_platform_win::wireless_battery::WirelessBattery>),
     Controls(ControlEvent),
     Media(Option<MediaStatus>),
     Lyrics(Lyrics),
@@ -2258,6 +2427,10 @@ fn spawn_services(
             }
             send(&tx, &waker, AppEvent::Failed("o servidor de hooks"));
         });
+    }
+    {
+        let (tx, waker) = (tx.clone(), waker.clone());
+        isle_platform_win::keyboard_state::spawn(move |event| send(&tx, &waker, AppEvent::Keyboard(event)));
     }
     let audio = audio_osd::spawn(move |event| send(&tx, &waker, AppEvent::Audio(event)));
     Ok((audio, chat))
@@ -3179,8 +3352,11 @@ mod control_tests {
             isle_core::state::AudioOutput { id: "{fone}".into(), name: "Fone".into(), is_default: false,
                 },
         ], ..Default::default() });
+        app.apply_ui_action(UiAction::AudioMenu(false));
+        assert_eq!(app.state.audio_menu, Some(false));
         app.apply_ui_action(UiAction::SetOutput(1));
         assert_eq!(rx.try_recv().ok(), Some(AudioCommand::SetOutput("{fone}".into())));
+        assert_eq!(app.state.audio_menu, None);
         app.apply_audio(AudioStatus { volume_pct: Some(50), inputs: vec![
             isle_core::state::AudioOutput { id: "{mic}".into(), name: "Microfone".into(), is_default: true },
             isle_core::state::AudioOutput { id: "{headset}".into(), name: "Headset".into(), is_default: false },
@@ -3489,6 +3665,64 @@ mod notification_tests {
         app.apply_ui_action(UiAction::ClearNotifications);
         assert!(app.state.notifications.ordered().is_empty());
         assert_eq!(app.state.notification_page,0);
+    }
+
+    #[test]
+    fn a_headset_says_it_connected_then_when_its_battery_runs_low() {
+        let mut config = IsleConfig::default();
+        config.ui.device_battery = true;
+        let mut app = IsleApp::new(config);
+        let buds = |percent| audio_osd::Headset { name: "Galaxy Buds2".into(), address: "001A7DDA7113".into(), percent };
+        // Already connected as Cimori opens: nothing to say.
+        app.apply_headsets(vec![buds(Some(80))]);
+        assert!(!matches!(app.islands[0].mode, PillMode::AlertBanner { .. }));
+        app.apply_headsets(vec![]);
+        app.apply_headsets(vec![buds(Some(80))]);
+        assert!(matches!(&app.islands[0].mode, PillMode::AlertBanner { title, subtitle }
+            if title == "Galaxy Buds2" && subtitle.ends_with("80%")));
+        app.apply_headsets(vec![buds(Some(21))]);
+        assert!(app.alerts.is_empty());
+        app.apply_headsets(vec![buds(Some(19))]);
+        app.apply_headsets(vec![buds(Some(18))]);
+        assert_eq!(app.alerts.len(), 1, "once for 20%");
+        assert!(app.alerts[0].1.contains("20%"));
+    }
+
+    #[test]
+    fn a_mouse_battery_shows_in_the_control_center_and_warns_when_low() {
+        use isle_platform_win::wireless_battery::WirelessBattery;
+        let mut config = IsleConfig::default();
+        config.ui.device_battery = true;
+        let mut app = IsleApp::new(config);
+        let mouse = |percent| vec![WirelessBattery { key: "F54F".into(), percent, charging: false }];
+        app.apply_wireless(mouse(35));
+        assert_eq!(app.state.devices.len(), 1);
+        assert_eq!((app.state.devices[0].name.as_str(), app.state.devices[0].percent), (tr("devices.mouse"), 35));
+        app.state.mode = PillMode::Expanded(TabPage::ControlCenter);
+        let (w, h, _) = isle_render::layout::expanded_size(TabPage::ControlCenter);
+        assert!(isle_render::layout::expanded_hitboxes(w, w, h, 6.0, &app.state).iter().any(|b| b.action == UiAction::Device(0)));
+        app.apply_wireless(mouse(21));
+        app.apply_wireless(mouse(19));
+        assert_eq!(app.alerts.len(), 1, "once for 20%");
+    }
+
+    #[test]
+    fn a_one_time_code_gets_its_button_and_is_copied() {
+        let mut config = IsleConfig::default();
+        config.ui.copy_codes = true;
+        let mut app = IsleApp::new(config);
+        let mut n = notice(1); n.title = "Banco".into(); n.body = "Seu código de acesso é 482 913".into();
+        app.apply_notifications(vec![n, notice(2)], false);
+        app.apply_ui_action(UiAction::SwitchTab(TabPage::Notifications));
+        app.state.mode = PillMode::Expanded(TabPage::Notifications);
+        let (w, h, _) = isle_render::layout::expanded_size(TabPage::Notifications);
+        let codes: Vec<_> = isle_render::layout::expanded_hitboxes(w, w, h, 6.0, &app.state).into_iter()
+            .filter(|b| matches!(b.action, UiAction::CopyCode(..))).collect();
+        assert_eq!(codes.len(), 1, "only the notification with a code");
+        assert_eq!(codes[0].action, UiAction::CopyCode(1, 1000));
+        app.apply_ui_action(UiAction::CopyCode(1, 1000));
+        assert_eq!(app.state.code_copied.map(|(i, a, _)| (i, a)), Some((1, 1000)));
+        assert!(isle_render::pages::code_just_copied(&app.state, 1, 1000));
     }
 
     #[test]

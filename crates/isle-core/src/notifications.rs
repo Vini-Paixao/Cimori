@@ -30,6 +30,9 @@ pub struct Notification {
 
 impl Notification {
     pub fn can_reply(&self) -> bool { !self.reply_input.is_empty() && !self.reply_args.is_empty() }
+    /// Its one-time code (a login's, a bank's), for the "Copiar código" button.
+    // ponytail: found again on each draw (a few short strings); cache it on arrival if a page grows.
+    pub fn one_time_code(&self) -> Option<String> { crate::one_time_code::find(&self.title, &self.body) }
 }
 
 /// A reply being typed under a notification (the mod's m_replyId and m_replyText).

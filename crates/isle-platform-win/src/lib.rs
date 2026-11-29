@@ -1,4 +1,6 @@
 pub mod audio_osd;
+pub mod keyboard_state;
+pub mod wireless_battery;
 pub mod locale;
 pub mod sound;
 pub mod lyrics;

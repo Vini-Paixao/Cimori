@@ -145,6 +145,11 @@ fn shots() {
     }).collect();
     control.audio_inputs = ["Microfone", "HyperX Cloud"].iter().enumerate()
         .map(|(i, n)| isle_core::state::AudioOutput { id: format!("mic{i}"), name: (*n).into(), is_default: i == 0 }).collect();
+    control.ui.device_battery = true;
+    control.devices = vec![
+        isle_core::state::DeviceBattery { kind: isle_core::state::DeviceKind::Mouse, name: "Mouse".into(), percent: 35, charging: false },
+        isle_core::state::DeviceBattery { kind: isle_core::state::DeviceKind::Headset, name: "Galaxy Buds2".into(), percent: 15, charging: false },
+    ];
     control.app_volumes = vec![
         isle_core::state::AppVolume { id: "firefox".into(), name: "Firefox".into(), volume_pct: 80, muted: false,
         },
@@ -528,6 +533,15 @@ O Node não está instalado. Vou instalar o nvm-windows pelo winget.", true, Non
             control.clone(),
             settled(520.0, 360.0, 26.0),
         ),
+        (
+            "control-output-menu",
+            {
+                let mut s = control.clone();
+                s.audio_menu = Some(false);
+                s
+            },
+            settled(520.0, 360.0, 26.0),
+        ),
         ("agenda", agenda, settled(520.0, 360.0, 26.0)),
         (
             "agenda-holiday",
@@ -823,6 +837,28 @@ fn phase9_shots(dir: &str, scale: f32, base: &IslandState, cfg: &IsleConfig) {
     save_shot(dir, scale, "power-menu", &power, &settled(pw, ph, pr), cfg);
     power.power_confirm = Some(isle_core::power::PowerAction::ShutDown);
     save_shot(dir, scale, "power-confirm", &power, &settled(pw, ph, pr), cfg);
+    // Windows updates waiting: Atualizar e reiniciar / desligar too.
+    power.power_confirm = Some(isle_core::power::PowerAction::UpdateRestart);
+    power.updates_waiting = true;
+    save_shot(dir, scale, "power-updates", &power, &settled(pw, ph, pr), cfg);
+    // A one-time code: its button on the banner and in the list; the timer filling the pill.
+    let code = isle_core::notifications::Notification { id: 90, arrival_ms: 1, app_id: "Nubank".into(), app_name: "Nubank".into(),
+        title: "Código de acesso".into(), body: "Seu código de verificação é 482 913. Não compartilhe.".into(), unread: true, ..Default::default() };
+    let mut coded = base.clone();
+    coded.ui.copy_codes = true;
+    coded.notification_banner = Some(code.clone());
+    coded.mode = PillMode::AlertBanner { title: code.title.clone(), subtitle: code.body.clone() };
+    let (bw, bh) = coded.ui.banner_px();
+    save_shot(dir, scale, "banner-code", &coded, &settled(bw, bh, 20.0), cfg);
+    coded.notifications.receive(vec![code], false);
+    coded.mode = PillMode::Expanded(TabPage::Notifications);
+    let (nw, nh, nr) = isle_render::layout::expanded_size(TabPage::Notifications);
+    save_shot(dir, scale, "notifications-code", &coded, &settled(nw, nh, nr), cfg);
+    let mut filling = base.clone();
+    filling.ui.timer_fill = true;
+    filling.timer_text = Some("Foco 12:00".into());
+    filling.timer_fill = isle_core::timers::TimerFill::of(12 * 60_000, 25 * 60_000, true, false);
+    save_shot(dir, scale, "compact-timer-fill", &filling, &settled(isle_render::pages::compact_tray_width(&filling), 34.0, 17.0), cfg);
     let mut center = base.clone();
     center.mode = PillMode::Expanded(TabPage::ControlCenter);
     center.control_tiles.extend([isle_core::state::ControlTile::WindowsSettings, isle_core::state::ControlTile::Power]);

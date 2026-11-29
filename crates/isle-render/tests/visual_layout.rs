@@ -166,7 +166,8 @@ fn control_center_buttons_follow_the_settings() {
     assert_eq!(tiles, vec![(ControlTile::Explorer, 58.), (ControlTile::Wifi, 58.)], "the first two are the big ones");
     let volume_y = |boxes: &[isle_render::pages::HitBox]| boxes.iter().find(|b| matches!(b.action, UiAction::SetVolume(_))).unwrap().y;
     assert!(volume_y(&few) < volume_y(&full), "the volume moves up when there are fewer buttons");
-    assert!(!few.iter().any(|b| matches!(b.action, UiAction::SetOutput(_) | UiAction::OpenMixer)));
+    assert!(full.iter().any(|b| b.action == UiAction::AudioMenu(false)));
+    assert!(!few.iter().any(|b| matches!(b.action, UiAction::AudioMenu(_) | UiAction::OpenMixer)));
 }
 
 #[test]
@@ -214,6 +215,7 @@ fn chosen_output_and_tiles_follow_the_accent() {
         s.audio_outputs = [("a", true), ("b", false)]
             .map(|(id, d)| isle_core::state::AudioOutput { id: id.into(), name: "Alto-falantes".into(), is_default: d })
             .to_vec();
+        s.audio_menu = Some(false);
         let (w, h, r) = isle_render::layout::expanded_size(TabPage::ControlCenter);
         let mut g = PillGeometry::default();
         g.morph_to(w, h, r);
@@ -228,9 +230,9 @@ fn chosen_output_and_tiles_follow_the_accent() {
             (fb.bgra_premultiplied[i + 2], fb.bgra_premultiplied[i + 1])
         };
         let boxes = compute_hitboxes(720., w, h, cfg.gap_px as f32, &s);
-        let chip = boxes.iter().find(|b| b.action == UiAction::SetOutput(0)).unwrap();
+        let selected = boxes.iter().find(|b| b.action == UiAction::SetOutput(0)).unwrap();
         let other = boxes.iter().find(|b| b.action == UiAction::SetOutput(1)).unwrap();
-        let (cr, cg) = px(chip.x + 3., chip.y + chip.h / 2.);
+        let (cr, cg) = px(selected.x + 3., selected.y + selected.h / 2.);
         let (or, og) = px(other.x + 3., other.y + other.h / 2.);
         let apricot = fb.bgra_premultiplied.chunks_exact(4).filter(|p| p[2] > 200 && (110..170).contains(&p[1]) && p[0] < 130).count();
         isle_render::set_accent((241, 139, 99));

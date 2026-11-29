@@ -35,8 +35,22 @@ pub enum AudioCommand {
     #[doc(hidden)] DevicesChanged,
 }
 
+/// A Bluetooth headset playing on this PC, and its battery when Windows knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Headset {
+    pub name: String,
+    pub address: String,
+    pub percent: Option<u8>,
+}
+
 #[derive(Debug)]
-pub enum AudioEvent { Status(AudioStatus), Error(String) }
+pub enum AudioEvent {
+    Status(AudioStatus),
+    Error(String),
+    /// The Bluetooth headsets connected: sent as one connects or goes, and every few minutes with their
+    /// batteries read again (mac-island 3.2–3.4's notices).
+    Headsets(Vec<Headset>),
+}
 
 /// Starts immediately; no COM work or startup wait on the caller's thread.
 pub fn spawn(on_event: impl Fn(AudioEvent) + Send + 'static) -> Sender<AudioCommand> {
@@ -110,6 +124,12 @@ mod tests {
         assert_eq!(short_output_name("(Sem nome)"), "(Sem nome)");
     }
     #[test]
+    fn a_bluetooth_filter_id_gives_its_address() {
+        let id = r"{2}.\\?\bthhfenum#{0000111e-0000-1000-8000-00805f9b34fb}_vid&0001009e_pid&400f#8&2a8e4c2f&0&001a7dda7113_c00000000#{6994ad04}";
+        assert_eq!(bluetooth_address_in_id(id).as_deref(), Some("001A7DDA7113"));
+        assert_eq!(bluetooth_address_in_id(r"{2}.\\?\hdaudio#func_01&ven_10ec#{6994ad04}"), None);
+    }
+    #[test]
     fn names_that_would_read_the_same_keep_what_the_parentheses_say() {
         let names = ["Microfone (HyperX Cloud)", "Microfone (Realtek(R) Audio)", "Headset (Arctis)"].map(String::from);
         assert_eq!(device_names(&names), ["HyperX Cloud", "Realtek(R) Audio", "Headset"]);
@@ -130,6 +150,19 @@ mod tests {
         assert_eq!(wheel_volume(65, 60), 66);
         assert_eq!(wheel_volume(65, i32::MAX), 100);
     }
+}
+
+/// Port of BluetoothAddressInId (mac-island 3.4.0): the 12 hex digits of a Bluetooth device's address
+/// in an audio filter's ID ("...&0&001A7DDA7113_C00000000#..."), upper case, or None.
+#[cfg(any(windows, test))]
+fn bluetooth_address_in_id(id: &str) -> Option<String> {
+    let id = id.to_uppercase();
+    let bytes = id.as_bytes();
+    id.match_indices('_').map(|(at, _)| at)
+        .filter(|&at| at >= 13 && bytes[at - 13] == b'&')
+        .map(|at| &id[at - 12..at])
+        .find(|digits| digits.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_owned)
 }
 
 /// "Alto-falantes (Realtek(R) Audio)" → "Alto-falantes": the driver part only crowds the chip.
@@ -245,6 +278,84 @@ mod win {
             Ok(found)
         }
     }
+    /// Port of BluetoothBattery (mac-island 3.4.0): DEVPKEY_Bluetooth_Battery on the device nodes Windows
+    /// keeps under the Bluetooth enumerator with its address in their ID; None while it doesn't know it.
+    fn bluetooth_battery(address: &str) -> Option<u8> {
+        use windows::Win32::Devices::DeviceAndDriverInstallation::{CM_Get_DevNode_PropertyW, CM_Get_Device_ID_ListW,
+            CM_Get_Device_ID_List_SizeW, CM_Locate_DevNodeW, CM_GETIDLIST_FILTER_ENUMERATOR, CM_GETIDLIST_FILTER_PRESENT,
+            CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS};
+        use windows::Win32::Devices::Properties::{DEVPROPKEY, DEVPROPTYPE, DEVPROP_TYPE_BYTE};
+        const BATTERY: DEVPROPKEY = DEVPROPKEY { fmtid: windows::core::GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 2 };
+        let flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
+        let enumerator = windows::core::w!("BTHENUM");
+        unsafe {
+            let mut size = 0u32;
+            if CM_Get_Device_ID_List_SizeW(&mut size, enumerator, flags) != CR_SUCCESS || size < 2 { return None; }
+            let mut ids = vec![0u16; size as usize];
+            if CM_Get_Device_ID_ListW(enumerator, &mut ids, flags) != CR_SUCCESS { return None; }
+            for id in ids.split(|c| *c == 0).filter(|id| !id.is_empty()) {
+                if !String::from_utf16_lossy(id).to_uppercase().contains(address) { continue; }
+                let wide: Vec<u16> = id.iter().copied().chain([0]).collect();
+                let mut node = 0u32;
+                if CM_Locate_DevNodeW(&mut node, PCWSTR(wide.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS { continue; }
+                let (mut kind, mut percent, mut bytes) = (DEVPROPTYPE(0), 0u8, 1u32);
+                if CM_Get_DevNode_PropertyW(node, &BATTERY, &mut kind, Some(&mut percent), &mut bytes, 0) == CR_SUCCESS
+                    && kind == DEVPROP_TYPE_BYTE && percent <= 100 {
+                    return Some(percent);
+                }
+            }
+        }
+        None
+    }
+
+    /// Port of BluetoothOutputs (mac-island 3.4.0): the active outputs whose filter is a Bluetooth one,
+    /// by their device's own name and its address (found on some of a headset's outputs only), once each.
+    fn bluetooth_headsets(devices: &IMMDeviceEnumerator) -> Vec<(String, String)> {
+        // DEVPKEY_DeviceInterface_FriendlyName: the device's own name ("Galaxy Buds2"), not the endpoint's.
+        const INTERFACE_NAME: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x026e516e_b814_414b_83cd_856d6fef4822), pid: 2 };
+        let mut found: Vec<(String, Option<String>)> = Vec::new();
+        unsafe {
+            let Ok(list) = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else { return Vec::new() };
+            for i in 0..list.GetCount().unwrap_or(0) {
+                let Ok(endpoint) = list.Item(i) else { continue };
+                let Ok(topology) = endpoint.Activate::<IDeviceTopology>(CLSCTX_ALL, None) else { continue };
+                let Ok(filter) = topology.GetConnector(0).and_then(|c| c.GetDeviceIdConnectedTo()) else { continue };
+                let filter_id = filter.to_string().unwrap_or_default();
+                CoTaskMemFree(Some(filter.0 as *const _));
+                let upper = filter_id.to_uppercase();
+                if !upper.contains("BTHENUM") && !upper.contains("BTHHFENUM") { continue; }
+                let Ok(store) = endpoint.OpenPropertyStore(STGM_READ) else { continue };
+                let name = [INTERFACE_NAME, PKEY_DEVICE_FRIENDLY_NAME].iter()
+                    .map(|key| store.GetValue(key).map(|v| v.to_string()).unwrap_or_default())
+                    .find(|n| !n.is_empty()).unwrap_or_default();
+                if !name.is_empty() { found.push((name, bluetooth_address_in_id(&filter_id))); }
+            }
+        }
+        let mut headsets: Vec<(String, String)> = Vec::new();
+        for (name, _) in &found {
+            let address = found.iter().filter(|(n, _)| n == name).find_map(|(_, a)| a.clone());
+            if let Some(address) = address.filter(|a| !headsets.iter().any(|(_, b)| b == a)) {
+                headsets.push((name.clone(), address));
+            }
+        }
+        headsets
+    }
+
+    /// The headsets with their batteries; one that just connected is read again a few times (a headset
+    /// tells its level a little after it connects, mac-island's kBluetoothBatteryReads).
+    fn read_headsets(devices: &IMMDeviceEnumerator, before: &[Headset]) -> Vec<Headset> {
+        bluetooth_headsets(devices).into_iter().map(|(name, address)| {
+            let new = !before.iter().any(|h| h.address == address);
+            let mut percent = bluetooth_battery(&address);
+            for _ in 0..if new { 3 } else { 0 } {
+                if percent.is_some() { break; }
+                std::thread::sleep(Duration::from_millis(400));
+                percent = bluetooth_battery(&address);
+            }
+            Headset { name, address, percent }
+        }).collect()
+    }
+
     struct Endpoints {
         output: Option<IAudioEndpointVolume>,
         mic: Option<IAudioEndpointVolume>,
@@ -373,16 +484,34 @@ mod win {
         let mut endpoints = Endpoints::new(&devices, callback.clone());
         let mut panel = false;
         on_event(AudioEvent::Status(endpoints.status(&devices, panel)));
+        // The Bluetooth headsets, their batteries read again every five minutes while any is connected
+        // (mac-island's kBluetoothLowRounds).
+        const HEADSET_READS: Duration = Duration::from_secs(300);
+        let mut headsets = read_headsets(&devices, &[]);
+        let mut headsets_read = std::time::Instant::now();
+        on_event(AudioEvent::Headsets(headsets.clone()));
         loop {
             // shortcut: mixer sessions refresh every 3 s only while open; add session events for instant app-list updates.
-            let received = if panel { rx.recv_timeout(Duration::from_secs(3)) } else { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) };
+            let wait = if panel { Some(Duration::from_secs(3)) } else if !headsets.is_empty() { Some(HEADSET_READS) } else { None };
+            let received = match wait { Some(wait) => rx.recv_timeout(wait), None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected) };
+            if !headsets.is_empty() && headsets_read.elapsed() >= HEADSET_READS {
+                headsets = read_headsets(&devices, &headsets);
+                headsets_read = std::time::Instant::now();
+                on_event(AudioEvent::Headsets(headsets.clone()));
+            }
             match received {
                 Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => {},
+                Err(RecvTimeoutError::Timeout) => if !panel { continue },
                 Ok(AudioCommand::Panel(open)) => panel = open,
                 Ok(AudioCommand::DevicesChanged) => {
                     drop(endpoints);
                     endpoints = Endpoints::new(&devices, callback.clone());
+                    let now = read_headsets(&devices, &headsets);
+                    if now != headsets {
+                        headsets = now;
+                        headsets_read = std::time::Instant::now();
+                        on_event(AudioEvent::Headsets(headsets.clone()));
+                    }
                 }
                 Ok(command) => if let Err(err) = endpoints.command(&devices, command) {
                     on_event(AudioEvent::Error(format!("Áudio: {err:#}")));
