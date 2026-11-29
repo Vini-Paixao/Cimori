@@ -434,18 +434,23 @@ impl PillRenderer {
                 // Port of BannerScale (mac-island 3.1.1): the contents grow with the banner's size,
                 // drawn at the screen's scale times it, so they stay sharp.
                 let k = state.ui.banner_scale();
+                let code = crate::pages::banner_code(state).map(|(id, at)| {
+                    (crate::pages::banner_code_box(lx, y, lw, lh), crate::pages::code_just_copied(state, id, at))
+                });
+                let room = code.as_ref().map_or(0., |_| (crate::pages::CODE_CHIP_W + 10.) / k);
                 let screen = self.scale;
                 self.scale = screen * k;
                 let (lx, y, lw, lh) = (lx / k, y / k, lw / k, lh / k);
                 if let Some(n) = &state.notification_banner {
                     let center = y + (lh - 64.) * 0.5;
                     self.notification_icon(n,lx+12.,center+14.,32.);
-                    self.notification_label(title,lx+56.,center+12.,lw-68.,TITLE,Weight::Semibold,white());
-                    self.notification_label(subtitle,lx+56.,center+33.,lw-68.,SMALL,Weight::Regular,muted());
+                    self.notification_label(title,lx+56.,center+12.,lw-68.-room,TITLE,Weight::Semibold,white());
+                    self.notification_label(subtitle,lx+56.,center+33.,lw-68.-room,SMALL,Weight::Regular,muted());
                 } else {
                     self.draw_banner(lx, y, lw, title, subtitle)
                 }
                 self.scale = screen;
+                if let Some((hb, copied)) = code { self.code_chip(&hb, copied); }
             }
             PillMode::PermissionPrompt => self.draw_card(lx, y, lw, lh, canvas_w, state),
             PillMode::Expanded(tab) => {
@@ -694,6 +699,18 @@ impl PillRenderer {
     }
 
     fn draw_download_meter(&mut self, x: f32, y: f32, w: f32, state: &IslandState) {
+        let downloading = state.phase8.download_meter && (state.phase8.downloads.is_some()
+            || (state.phase8.download_fill.ending && state.phase8.download_fill.visible(state.now_ms)));
+        if !downloading && state.ui.timer_fill && state.modules.timer && let Some(fill) = state.timer_fill {
+            // Port of Island::UpdateTimerFill (mac-island 3.4.0), on the download's bar: orange, green on
+            // a break, fainter while paused, pulsing once it ends.
+            let (r, g, b) = if fill.rest { (0x30, 0xD1, 0x58) } else { (0xFF, 0x9F, 0x0A) };
+            let alpha = if fill.paused { 0.45 } else { fill.pulse(state.now_ms) };
+            let track_w = (w - 26.).max(0.);
+            self.round(x + 13., y + 1., track_w, 3., 1.5, line());
+            self.round(x + 13., y + 1., track_w * fill.progress, 3., 1.5, Color::from_rgba8(r, g, b, (alpha * 255.) as u8));
+            return;
+        }
         if !state.phase8.download_meter { return; }
         // Port of Island::UpdateFill (mac-island 3.1.1), using the presentation tween.
         let animation = state.phase8.download_animation && crate::window::animations_enabled();

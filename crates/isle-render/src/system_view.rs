@@ -11,7 +11,14 @@ impl PillRenderer {
         s: &IslandState,
     ) {
         let grabbed = s.control_drag;
-        for hb in compute_hitboxes(canvas, w, h, y, s) {
+        let boxes = compute_hitboxes(canvas, w, h, y, s);
+        // The open list of outputs or microphones: drawn last, over what it covers.
+        let menu: Vec<_> = boxes.iter().filter_map(|hb| match hb.action {
+            UiAction::SetOutput(i) => s.audio_outputs.get(i).map(|d| (*hb, d)),
+            UiAction::SetInput(i) => s.audio_inputs.get(i).map(|d| (*hb, d)),
+            _ => None,
+        }).collect();
+        for hb in boxes {
             let tile = match hb.action {
                 UiAction::Control(t) => Some((t, None)),
                 UiAction::ControlGrab(i) => s.control_tiles.get(i).map(|t| (*t, Some(i))),
@@ -122,8 +129,12 @@ impl PillRenderer {
                         );
                     }
                 }
-                UiAction::SetOutput(i) => self.device_chip(&hb, &s.audio_outputs[i], false),
-                UiAction::SetInput(i) => self.device_chip(&hb, &s.audio_inputs[i], true),
+                UiAction::AudioMenu(input) => {
+                    let list = if input { &s.audio_inputs } else { &s.audio_outputs };
+                    let name = list.iter().find(|d| d.is_default).or(list.first()).map_or("", |d| d.name.as_str());
+                    self.picker(&hb, if input { Icon::Mic } else { Icon::Volume }, name, s.audio_menu == Some(input), list.len() > 1);
+                }
+                UiAction::Device(i) => self.battery_chip(&hb, &s.devices[i]),
                 UiAction::EditControls => {
                     // Port of ControlPanel's Edit button (mac-island 3.1.1); "Concluído" while editing.
                     let editing = s.control_editing;
@@ -212,6 +223,7 @@ impl PillRenderer {
                 muted(),
             );
         }
+        self.audio_menu(&menu);
     }
     pub(super) fn notices_view(
         &mut self,
@@ -309,7 +321,8 @@ impl PillRenderer {
                             &n.body,
                             hb.x + 40.,
                             hb.y + 38.,
-                            hb.w - if n.can_reply() { 90. } else { 44. },
+                            hb.w - if n.can_reply() { 90. } else { 44. }
+                                - if s.ui.copy_codes && n.one_time_code().is_some() { crate::pages::CODE_CHIP_W + 6. } else { 0. },
                             11.,
                             Weight::Regular,
                             muted(),
@@ -317,6 +330,7 @@ impl PillRenderer {
                     }
                 }
                 UiAction::ClearNotifications => self.action_icon(&hb, Icon::Trash, false),
+                UiAction::CopyCode(id, at) => self.code_chip(&hb, crate::pages::code_just_copied(s, id, at)),
                 UiAction::SendReply => self.action_icon(&hb, Icon::Send, true),
                 UiAction::ReplyNotification(id, at) => {
                     if !s
@@ -348,6 +362,22 @@ impl PillRenderer {
             Weight::Regular,
             muted(),
         );
+    }
+    pub(super) fn audio_menu(&mut self, menu: &[(crate::pages::HitBox, &isle_core::state::AudioOutput)]) {
+        let (Some(first), Some(last)) = (menu.first(), menu.last()) else { return };
+        let (x, y, w) = (first.0.x, first.0.y.min(last.0.y), first.0.w);
+        let h = (first.0.y - last.0.y).abs() + last.0.h;
+        // Hide the controls behind the list so they do not show through its rows: solid even with Liquid
+        // Glass, whose `round` would turn this dark card into see-through glass.
+        let s = self.scale;
+        fill_round(&mut self.layer, (x - 4.) * s, (y - 4.) * s, (w + 8.) * s, (h + 8.) * s, 12. * s, Color::from_rgba8(28, 28, 32, 255));
+        self.round(x - 4., y - 4., w + 8., h + 8., 12., Color::from_rgba8(255, 255, 255, 10));
+        for (hb, device) in menu {
+            if device.is_default { self.round(hb.x, hb.y + 1., hb.w, hb.h - 2., 8., tint()); }
+            let color = if device.is_default { accent() } else { white() };
+            let name = self.text.ellipsize(&device.name, hb.w - 24., 11., Weight::Medium);
+            self.label(&name, hb.x + 12., centered_top(hb.y, hb.h, 11.), 11., Weight::Medium, color);
+        }
     }
     pub(super) fn tray_view(
         &mut self,
@@ -450,7 +480,7 @@ impl PillRenderer {
     /// that asks first opens "Desligar agora?" with Cancelar and the action under the row.
     pub(super) fn power_view(&mut self, canvas: f32, x: f32, y: f32, w: f32, h: f32, s: &IslandState) {
         use isle_core::power::PowerAction;
-        if s.power.shown(s.hibernate_allowed).is_empty() {
+        if s.power.shown(s.hibernate_allowed, s.updates_waiting).is_empty() {
             self.clipped_label(tr("power.none_on"), x + 20., y + CONTENT + 30., w - 40., 12., Weight::Regular, muted());
             return;
         }
@@ -466,14 +496,29 @@ impl PillRenderer {
                         PowerAction::ShutDown => Icon::Power,
                         PowerAction::Lock => Icon::Lock,
                         PowerAction::SignOut => Icon::SignOut,
+                        PowerAction::UpdateRestart => Icon::Restart,
+                        PowerAction::UpdateShutDown => Icon::Power,
                     };
-                    self.ui_icon(icon, hb.x + hb.w / 2., hb.y + 30., 20., if asked { accent() } else { white() });
-                    let name = self.text.ellipsize(a.name(), hb.w - 8., 11., Weight::Medium);
-                    self.centered_label(&name, hb.x + hb.w / 2., hb.y + 52., 11., Weight::Medium, muted());
+                    let color = if asked { accent() } else if a.installs_updates() { Color::from_rgba8(0xFF, 0x9F, 0x0A, 255) } else { white() };
+                    self.ui_icon(icon, hb.x + hb.w / 2., hb.y + 30., 20., color);
+                    // A name too wide for its row (the updating ones, eight rows side by side) on two lines.
+                    let room = hb.w - 8.;
+                    match a.name().split_once(' ').filter(|_| self.text.width(a.name(), 11., Weight::Medium) > room) {
+                        Some((first, rest)) => {
+                            for (k, part) in [first, rest].into_iter().enumerate() {
+                                let part = self.text.ellipsize(part, room, 10., Weight::Medium);
+                                self.centered_label(&part, hb.x + hb.w / 2., hb.y + 46. + k as f32 * 12., 10., Weight::Medium, muted());
+                            }
+                        }
+                        None => {
+                            let name = self.text.ellipsize(a.name(), room, 11., Weight::Medium);
+                            self.centered_label(&name, hb.x + hb.w / 2., hb.y + 52., 11., Weight::Medium, muted());
+                        }
+                    }
                 }
                 UiAction::PowerCancel | UiAction::PowerConfirm => {
                     let confirm = hb.action == UiAction::PowerConfirm;
-                    let label = if confirm { s.power_confirm.map_or("", |a| a.name()) } else { tr("power.cancel") };
+                    let label = if confirm { s.power_confirm.map_or("", |a| a.confirm_name()) } else { tr("power.cancel") };
                     self.round(hb.x, hb.y, hb.w, hb.h, hb.h / 2., if confirm { red() } else { surface() });
                     self.centered_label(label, hb.x + hb.w / 2., centered_top(hb.y, hb.h, 12.), 12., Weight::Semibold, white());
                 }

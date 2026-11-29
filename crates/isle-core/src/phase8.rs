@@ -15,6 +15,8 @@ pub struct Phase8View {
     pub clipboard_page: usize,
     pub clipboard_query: String,
     pub clipboard_searching: bool,
+    /// The card the arrows chose while searching (an index in `clipboard`); Enter pastes it.
+    pub clipboard_selected: Option<usize>,
     pub clipboard_pins_only: bool,
     pub clipboard_has_recent: bool,
     pub clipboard_thumbnails: std::collections::HashMap<u64, std::sync::Arc<crate::artwork::Artwork>>,

@@ -37,7 +37,8 @@ impl PillRenderer {
             UiAction::ToggleMic => tr(if s.mic_muted { "tip.mic_on" } else { "tip.mic_off" }).into(),
             UiAction::ToggleMute => tr(if s.muted { "tip.sound_on" } else { "tip.sound_off" }).into(),
             UiAction::OpenMixer => tr("tip.mixer").into(),
-            UiAction::SetInput(i) => match s.audio_inputs.get(i) { Some(d) => trf("tip.mic_device", &[("name", &d.name)]), None => return },
+            UiAction::SetInput(..) | UiAction::SetOutput(..) => return,
+            UiAction::AudioMenu(input) => tr(if input { "tip.mic_menu" } else { "tip.output_menu" }).into(),
             UiAction::OpenPower => tr("tip.power").into(),
             UiAction::ControlRemove(t) => trf("tip.remove_tile", &[("name", &t.label())]),
             UiAction::ControlAdd(t) => trf("tip.add_tile", &[("name", &t.label())]),
@@ -50,6 +51,7 @@ impl PillRenderer {
             UiAction::ClearNotifications => tr("tip.clear_all").into(),
             UiAction::SendReply => tr("tip.send_reply").into(),
             UiAction::ReplyNotification(..) => tr("tip.reply").into(),
+            UiAction::CopyCode(..) => return,
             UiAction::TrayClick(i, _) => s.tray[i].display_name.clone(),
             UiAction::Timer(crate::pages::TimerAction::Reset) => tr("tip.reset").into(),
             UiAction::Media(k) => tr(match k {
@@ -106,17 +108,37 @@ impl PillRenderer {
     pub(super) fn subtle_line(&mut self, x: f32, y: f32, w: f32) {
         self.round(x, y, w, 1., 0.5, line());
     }
-    /// An output's or a microphone's chip under the volume, the default one lit; a mic before a
-    /// microphone's name.
-    pub(super) fn device_chip(&mut self, hb: &crate::pages::HitBox, device: &isle_core::state::AudioOutput, mic: bool) {
-        let color = if device.is_default { accent() } else { muted() };
-        self.round(hb.x, hb.y, hb.w, hb.h, 8., if device.is_default { tint() } else { surface() });
-        let left = if mic { 20. } else { 0. };
-        if mic {
-            self.ui_icon(Icon::Mic, hb.x + 13., hb.y + hb.h / 2., 11., color);
+    /// A control center menu's button: its icon, what is in use, and a chevron when there is a list.
+    pub(super) fn picker(&mut self, hb: &crate::pages::HitBox, icon: Icon, name: &str, open: bool, list: bool) {
+        self.round(hb.x, hb.y, hb.w, hb.h, 9., if open { tint() } else { surface() });
+        self.ui_icon(icon, hb.x + 16., hb.y + hb.h / 2., 13., if open { accent() } else { white() });
+        let room = hb.w - 34. - if list { 22. } else { 8. };
+        let name = self.text.ellipsize(name, room, 11., Weight::Medium);
+        self.label(&name, hb.x + 30., centered_top(hb.y, hb.h, 11.), 11., Weight::Medium, white());
+        if list {
+            self.ui_icon(if open { Icon::Up } else { Icon::Down }, hb.x + hb.w - 15., hb.y + hb.h / 2., 11., muted());
         }
-        let name = self.text.ellipsize(&device.name, hb.w - 14. - left, 10., Weight::Medium);
-        self.centered_label(&name, hb.x + (hb.w + left) / 2., centered_top(hb.y, hb.h, 10.), 10., Weight::Medium, color);
+    }
+    /// A notification's "Copiar código" (mac-island 3.4.0), "Copiado" for a moment after a click.
+    pub(super) fn code_chip(&mut self, hb: &crate::pages::HitBox, copied: bool) {
+        let color = if copied { accent() } else { white() };
+        self.round(hb.x, hb.y, hb.w, hb.h, hb.h / 2., if copied { tint() } else { surface() });
+        self.ui_icon(Icon::Clipboard, hb.x + 15., hb.y + hb.h / 2., 12., color);
+        let label = tr(if copied { "notices.code_copied" } else { "notices.copy_code" });
+        let label = self.text.ellipsize(label, hb.w - 34., 11., Weight::Medium);
+        self.label(&label, hb.x + 27., centered_top(hb.y, hb.h, 11.), 11., Weight::Medium, color);
+    }
+    /// A wireless device's battery: its name and level, red at 20% or less, lit while it charges.
+    pub(super) fn battery_chip(&mut self, hb: &crate::pages::HitBox, device: &isle_core::state::DeviceBattery) {
+        let color = if device.charging { accent() } else if device.percent <= 20 { Color::from_rgba8(255, 69, 58, 255) } else { muted() };
+        self.round(hb.x, hb.y, hb.w, hb.h, 8., surface());
+        let icon = match device.kind { isle_core::state::DeviceKind::Mouse => Icon::Mouse, isle_core::state::DeviceKind::Headset => Icon::Headphones };
+        self.ui_icon(icon, hb.x + 14., hb.y + hb.h / 2., 12., if device.charging || device.percent <= 20 { color } else { white() });
+        let level = format!("{}%", device.percent);
+        let level_w = self.text.width(&level, 10., Weight::Semibold);
+        self.label(&level, hb.x + hb.w - 9. - level_w, centered_top(hb.y, hb.h, 10.), 10., Weight::Semibold, color);
+        let name = self.text.ellipsize(&device.name, hb.w - 40. - level_w, 10., Weight::Medium);
+        self.label(&name, hb.x + 26., centered_top(hb.y, hb.h, 10.), 10., Weight::Medium, white());
     }
     pub(super) fn action_icon(&mut self, hb: &crate::pages::HitBox, icon: Icon, selected: bool) {
         self.round(

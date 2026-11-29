@@ -34,6 +34,8 @@ pub enum UiAction {
     ReadNotification(i64, i64),
     /// Avisos: open the reply box under this notification, and send what was typed.
     ReplyNotification(i64, i64),
+    /// A notification's "Copiar código" (on the banner too).
+    CopyCode(i64, i64),
     SendReply,
     ClearNotifications,
     NotificationsPage(usize),
@@ -48,6 +50,11 @@ pub enum UiAction {
     SetOutput(usize),
     /// A microphone's chip: it becomes Windows' default microphone.
     SetInput(usize),
+    /// The control center's output (false) or microphone (true) button: opens its list, whose rows are
+    /// `SetOutput` and `SetInput`.
+    AudioMenu(bool),
+    /// A wireless device's battery in the control center (nothing to click).
+    Device(usize),
     /// Agenda: pick a day (local days since 1970), or move the month by this much.
     AgendaDay(i64),
     AgendaMonth(i32),
@@ -192,6 +199,23 @@ pub const WEATHER_DAYS_TOP: f32 = 164.0;
 pub const WEATHER_DAY_H: f32 = 76.0;
 
 /// The Bandeja's page, kept on one that still has apps in a `w`×`h` panel.
+/// The banner's "Copiar código" button (mac-island 3.4.0's islandCopyCodes), right of its texts.
+pub const CODE_CHIP_W: f32 = 112.0;
+pub fn banner_code_box(left: f32, top: f32, pill_w: f32, pill_h: f32) -> HitBox {
+    HitBox { x: left + pill_w - 14.0 - CODE_CHIP_W, y: top + (pill_h - 26.0) / 2.0, w: CODE_CHIP_W, h: 26.0,
+        action: UiAction::CopyCode(0, 0) }
+}
+/// The notification shown as a banner, when it has a one-time code to copy.
+pub fn banner_code(state: &IslandState) -> Option<(i64, i64)> {
+    let n = state.notification_banner.as_ref()?;
+    (state.ui.copy_codes && matches!(state.mode, PillMode::AlertBanner { .. }) && n.one_time_code().is_some())
+        .then_some((n.id, n.arrival_ms))
+}
+/// Whether the code of this notification was copied in the last two seconds.
+pub fn code_just_copied(state: &IslandState, id: i64, arrival: i64) -> bool {
+    state.code_copied.is_some_and(|(i, a, at)| (i, a) == (id, arrival) && state.now_ms - at < 2000)
+}
+
 pub fn tray_page(state: &IslandState, w: f32, h: f32) -> usize {
     let per = crate::layout::tray_grid(state.ui.tray_grid, w, h).per_page;
     state.tray_page.min(overflow_indices(&state.tray).len().saturating_sub(1) / per)
@@ -288,6 +312,9 @@ pub fn compute_hitboxes(
                     };
                     boxes.push(HitBox { x, y, w: w - 4.0, h: 24.0, action });
                 }
+            }
+            if let Some((id, arrival)) = banner_code(state) {
+                boxes.push(HitBox { action: UiAction::CopyCode(id, arrival), ..banner_code_box(left, top, pill_w, pill_h) });
             }
             boxes.push(HitBox {
                 x: left,
@@ -479,28 +506,63 @@ mod control_tests {
         }
     }
     #[test]
-    fn every_output_gets_a_chip_and_the_panel_still_fits() {
+    fn audio_pickers_fit_and_open_output_rows_take_hit_priority() {
+        use isle_core::state::{AudioOutput, DeviceBattery, DeviceKind};
+
         let mut state = IslandState::default();
         state.mode = PillMode::Expanded(TabPage::ControlCenter);
         state.audio_available = true; state.mic_available = true;
         state.app_volumes = (0..4).map(|i| isle_core::state::AppVolume {
             id: i.to_string(), name: "App".into(), volume_pct: 50, muted: false,
         }).collect();
-        let out = |i: usize| isle_core::state::AudioOutput { id: i.to_string(), name: format!("Saída {i}"), is_default: i == 0,
+        let audio_device = |i: usize| AudioOutput {
+            id: i.to_string(), name: format!("Device {i}"), is_default: i == 0,
         };
-        for (outputs, chips, app_rows) in [(1, 0, 4), (4, 4, 3), (7, 7, 2), (12, 8, 2)] {
-            state.audio_outputs = (0..outputs).map(out).collect();
-            let (pw, ph, _) = crate::layout::PANEL;
-            let boxes = compute_hitboxes(720.0, pw, ph, 6.0, &state);
-            assert_eq!(boxes.iter().filter(|h| matches!(h.action, UiAction::SetOutput(_))).count(), chips, "{outputs} outputs");
-            let rows = boxes.iter().filter(|h| matches!(h.action, UiAction::AppVolume(..))).count();
-            assert!(rows >= app_rows && rows <= 4, "{outputs} outputs: {rows} app rows");
-            let controls: Vec<_> = boxes.iter().filter(|h| !matches!(h.action, UiAction::SwitchTab(_) | UiAction::ToggleCollapse)).collect();
+        state.audio_inputs = (0..2).map(audio_device).collect();
+        state.ui.device_battery = true;
+        state.devices = vec![DeviceBattery {
+            kind: DeviceKind::Mouse, name: "Mouse".into(), percent: 50, charging: false,
+        }];
+        let (pw, ph, _) = crate::layout::PANEL;
+        let left = (720.0 - pw) / 2.0;
+        let inside_panel = |b: &HitBox| {
+            b.x >= left && b.x + b.w <= left + pw && b.y >= 6.0 && b.y + b.h <= 6.0 + ph
+        };
+        let hitboxes = |s: &IslandState| compute_hitboxes(720.0, pw, ph, 6.0, s);
+        for (outputs, menu_rows) in [(1, 0), (4, 4), (7, 7), (12, 8)] {
+            state.audio_outputs = (0..outputs).map(audio_device).collect();
+            state.audio_menu = None;
+            let closed = hitboxes(&state);
+            let output = closed.iter().find(|h| h.action == UiAction::AudioMenu(false)).unwrap();
+            let input = closed.iter().find(|h| h.action == UiAction::AudioMenu(true)).unwrap();
+            assert_eq!((output.y, output.w), (input.y, input.w));
+            assert!(output.x + output.w < input.x);
+            assert!(closed.iter().any(|h| h.action == UiAction::Device(0)));
+            assert_eq!(closed.iter().filter(|h| matches!(h.action, UiAction::AppVolume(..))).count(), 2);
+            assert!(!closed.iter().any(|h| matches!(h.action, UiAction::SetOutput(_) | UiAction::SetInput(_))));
+            let controls: Vec<_> = closed.iter().filter(|h| !matches!(h.action, UiAction::SwitchTab(_) | UiAction::ToggleCollapse)).collect();
             for (i, a) in controls.iter().enumerate() {
-                assert!(a.y + a.h <= 6.0 + crate::layout::PANEL.1, "{a:?} leaves the panel");
+                assert!(inside_panel(a), "{a:?} leaves the panel");
                 for b in &controls[i + 1..] {
                     assert!(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, "overlap {a:?}, {b:?}");
                 }
+            }
+
+            if menu_rows == 0 {
+                continue;
+            }
+            state.audio_menu = Some(false);
+            let open = hitboxes(&state);
+            assert_eq!(open.len(), closed.len() + menu_rows);
+            for (i, row) in open[..menu_rows].iter().enumerate() {
+                assert_eq!(row.action, UiAction::SetOutput(i));
+                assert!(inside_panel(row), "{row:?} leaves the panel");
+            }
+            if outputs == 4 {
+                assert!(open[0].y > output.y + output.h);
+            } else {
+                let last = &open[menu_rows - 1];
+                assert!(last.y + last.h < output.y);
             }
         }
     }

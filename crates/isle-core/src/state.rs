@@ -297,10 +297,38 @@ impl ControlTile {
         Self::WindowsSettings, Self::Power,
         Self::Hotspot, Self::Airplane, Self::DarkMode, Self::Screenshot, Self::Lock, Self::Calculator, Self::Emoji, Self::Clipboard, Self::ShowDesktop, Self::OnScreenKeyboard, Self::TouchKeyboard, Self::WinX, Self::Microphone, Self::Brightness, Self::Battery, Self::PowerMode, Self::Drives, Self::RecycleBin, Self::Timer, Self::Pomodoro, Self::Alarms, Self::Stopwatch, Self::Weather, Self::NextEvent,
     ];
+    /// Port of PillActionPage (mac-island 3.4.0): the button's page in Windows' Settings, opened by its
+    /// right click (like the quick settings' "Go to Settings"); the shortcuts have none.
+    pub fn settings_page(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Wifi => "ms-settings:network",
+            Self::Bluetooth => "ms-settings:bluetooth",
+            Self::NightLight => "ms-settings:nightlight",
+            Self::Hotspot => "ms-settings:network-mobilehotspot",
+            Self::Airplane => "ms-settings:network-airplanemode",
+            Self::Project | Self::Cast | Self::Brightness => "ms-settings:display",
+            Self::Captions => "ms-settings:easeofaccess-closedcaptioning",
+            Self::Accessibility => "ms-settings:easeofaccess",
+            _ => return None,
+        })
+    }
     /// `tile.<prefs::tile_key>` in locales/.
     pub fn label(self) -> &'static str {
         crate::i18n::lookup(&format!("tile.{}", crate::prefs::tile_key(self))).unwrap_or("")
     }
+}
+
+/// What a wireless device is, for its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeviceKind { Mouse, Headset }
+
+/// A wireless device's battery, for the control center's row (`ui.device_battery`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceBattery {
+    pub kind: DeviceKind,
+    pub name: String,
+    pub percent: u8,
+    pub charging: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -342,6 +370,9 @@ pub struct IslandState {
     /// What the running Pomodoro, timer or stopwatch shows on the bar's Timer item.
     #[serde(skip)]
     pub timer_text: Option<String>,
+    /// The countdown filling the pill (`ui.timer_fill`), if any.
+    #[serde(skip)]
+    pub timer_fill: Option<crate::timers::TimerFill>,
     /// Which modules are on (`IsleConfig::modules`): the navigation and the bar follow it.
     #[serde(skip)]
     pub modules: crate::config::Modules,
@@ -373,6 +404,9 @@ pub struct IslandState {
     /// The reply being typed in the Avisos tab, if any.
     #[serde(default)]
     pub reply: Option<crate::notifications::Reply>,
+    /// A notification's one-time code just copied: its id, arrival and when (its button says "Copiado").
+    #[serde(skip)]
+    pub code_copied: Option<(i64, i64, i64)>,
     pub appearance: AppearanceMode,
     pub mode: PillMode,
     pub dnd_active: bool,
@@ -393,6 +427,12 @@ pub struct IslandState {
     pub audio_outputs: Vec<AudioOutput>,
     /// The microphones, the same way (only while a control center is open).
     pub audio_inputs: Vec<AudioOutput>,
+    /// The wireless devices' batteries (Bluetooth headsets, Compx mice), in the control center.
+    #[serde(skip)]
+    pub devices: Vec<DeviceBattery>,
+    /// The control center's output (false) or microphone (true) list, while open.
+    #[serde(skip)]
+    pub audio_menu: Option<bool>,
     /// Events and holidays around today (see agenda.rs), by day then time.
     pub agenda: Vec<crate::agenda::AgendaItem>,
     /// Local days since 1970: today, and the day picked in the Agenda tab.
@@ -433,6 +473,9 @@ pub struct IslandState {
     pub power_confirm: Option<crate::power::PowerAction>,
     #[serde(skip)]
     pub hibernate_allowed: bool,
+    /// Windows has updates waiting for a restart (read as the power menu opens).
+    #[serde(skip)]
+    pub updates_waiting: bool,
     /// The control center's edit mode (mac-island's ControlPanel::SetEditing), and the control being
     /// dragged in it: (from, over).
     #[serde(skip)]
@@ -465,6 +508,7 @@ impl Default for IslandState {
             bar: default_bar(),
             bar_quota_strip: true,
             timer_text: None,
+            timer_fill: None,
             modules: Default::default(),
             tray_bridge: false,
             control_tiles: all_tiles(),
@@ -478,6 +522,7 @@ impl Default for IslandState {
             notification_error: None,
             notification_banner: None,
             reply: None,
+            code_copied: None,
             appearance: AppearanceMode::Black,
             mode: PillMode::CompactBar,
             dnd_active: false,
@@ -494,6 +539,8 @@ impl Default for IslandState {
             app_volumes: Vec::new(),
             audio_outputs: Vec::new(),
             audio_inputs: Vec::new(),
+            devices: Vec::new(),
+            audio_menu: None,
             agenda: Vec::new(),
             today: 0,
             agenda_day: 0,
@@ -523,6 +570,7 @@ impl Default for IslandState {
             power: Default::default(),
             power_confirm: None,
             hibernate_allowed: true,
+            updates_waiting: false,
             control_editing: false,
             control_drag: None,
         }

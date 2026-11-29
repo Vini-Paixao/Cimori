@@ -65,6 +65,50 @@ impl Stopwatch {
     pub fn reset(&mut self) { *self = Self::default(); }
 }
 
+/// Port of TimerFillInfo / TimerFillNow (mac-island 3.4.0, islandTimerFill): the countdown the pill's
+/// fill follows. `progress` is how much of its time has gone (0 to 1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct TimerFill {
+    pub progress: f32,
+    /// A Pomodoro break (green), else the timer or a focus (orange).
+    pub rest: bool,
+    pub paused: bool,
+    /// Ended at this time: shown full, pulsing, for `FILL_DONE_MS`.
+    pub done_at: Option<i64>,
+}
+
+/// How long an ended countdown's fill stays, pulsing.
+pub const FILL_DONE_MS: i64 = 4000;
+
+impl TimerFill {
+    /// One countdown: `remaining` of `duration`, running or paused.
+    pub fn of(remaining_ms: i64, duration_ms: i64, running: bool, rest: bool) -> Option<Self> {
+        (duration_ms > 0).then(|| Self {
+            progress: (1.0 - remaining_ms as f32 / duration_ms as f32).clamp(0.0, 1.0),
+            rest, paused: !running, done_at: None,
+        })
+    }
+
+    /// Port of TimerFillNow: one that just ended, full for a few seconds; else the running one (or, none
+    /// running, a paused one) that ends first.
+    pub fn pick(ended: Option<(i64, bool)>, now: i64, remaining: &[(i64, Self)]) -> Option<Self> {
+        if let Some((at, rest)) = ended.filter(|(at, _)| (0..FILL_DONE_MS).contains(&(now - at))) {
+            return Some(Self { progress: 1.0, rest, paused: false, done_at: Some(at) });
+        }
+        remaining.iter().min_by_key(|(left, f)| (f.paused, *left)).map(|(_, f)| *f)
+    }
+
+    /// Port of TimerFillPulse: full at first, down to about two thirds and back every 1.2 s, the swing
+    /// dying out as its seconds pass (1 while not ended).
+    pub fn pulse(&self, now: i64) -> f32 {
+        let Some(at) = self.done_at else { return 1.0 };
+        let since = (now - at) as f32 / 1000.0;
+        let swing = 0.5 - 0.5 * (since * 5.2).cos();
+        let fade = (1.0 - since * 1000.0 / FILL_DONE_MS as f32).clamp(0.0, 1.0);
+        1.0 - 0.35 * swing * fade
+    }
+}
+
 /// The Timer tab's modes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TimerMode {
@@ -117,6 +161,22 @@ pub fn clock(ms: i64, round_up: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fill_follows_the_running_countdown_then_shows_an_end() {
+        let timer = TimerFill::of(30_000, 120_000, true, false).unwrap();
+        assert_eq!(timer.progress, 0.75);
+        let paused_break = TimerFill::of(1_000, 300_000, false, true).unwrap();
+        // The running one wins over a paused one ending sooner.
+        assert_eq!(TimerFill::pick(None, 0, &[(1_000, paused_break), (30_000, timer)]), Some(timer));
+        assert_eq!(TimerFill::pick(None, 0, &[(1_000, paused_break)]), Some(paused_break));
+        assert_eq!(TimerFill::of(0, 0, true, false), None, "no length, nothing to fill");
+        // An end: full and green for a break, for four seconds, pulsing down and back to full.
+        let ended = TimerFill::pick(Some((10_000, true)), 11_000, &[(30_000, timer)]).unwrap();
+        assert_eq!((ended.progress, ended.rest, ended.done_at), (1.0, true, Some(10_000)));
+        assert!(ended.pulse(10_600) < 0.9 && ended.pulse(10_000) == 1.0);
+        assert_eq!(TimerFill::pick(Some((10_000, true)), 14_000, &[(30_000, timer)]), Some(timer));
+    }
 
     #[test]
     fn a_countdown_pauses_resumes_and_finishes_once() {

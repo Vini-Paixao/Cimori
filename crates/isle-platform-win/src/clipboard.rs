@@ -233,6 +233,24 @@ pub fn restore(hwnd: HWND, payload: &ClipboardPayload) -> Result<()> {
     Ok(())
 }
 
+/// Port of CopySecretToClipboard (mac-island 3.4.0): a one-time code put on the clipboard the way
+/// password managers do, kept out of Windows' clipboard history, its cloud sync and the apps that
+/// watch the clipboard (Cimori's own history too).
+pub fn copy_secret(hwnd: HWND, text: &str) -> Result<()> {
+    ensure!(!text.is_empty() && !text.contains('\0'), "invalid secret");
+    let bytes = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+    let data = ClipboardMemory::new(&bytes)?;
+    let _clipboard = OpenClipboardGuard::open(hwnd)?;
+    unsafe { EmptyClipboard() }.context("empty clipboard before a secret")?;
+    data.publish(CF_UNICODETEXT)?;
+    for name in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard"), w!("ExcludeClipboardContentFromMonitorProcessing")] {
+        if let Ok(format) = registered_format(name) {
+            ClipboardMemory::new(&0_u32.to_le_bytes())?.publish(format)?;
+        }
+    }
+    Ok(())
+}
+
 /// Converts a Windows drive or UNC path into an escaped URI for isle's clipboard or shelf.
 pub fn file_uri(path: &Path) -> Option<String> {
     if path.as_os_str().encode_wide().any(|unit| unit == 0) {

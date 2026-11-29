@@ -657,6 +657,11 @@ name = "Control center buttons"
 desc = "Drag to reorder, drag out to remove"
 words = "wifi bluetooth buttons tiles"
 
+[pref.ui.control_right_click]
+name = "Right click opens the Windows page"
+desc = "Wi-Fi, Bluetooth, Night light, Hotspot, Airplane mode, Project, Captions and Accessibility open their page in Settings"
+words = "right click settings windows page"
+
 [pref.control_mixer]
 name = "Volume per app"
 words = "mixer volume apps"
@@ -802,6 +807,21 @@ words = "banner notification hidden concealed disappear chrome maximized"
 name = "Time on screen"
 words = "banner seconds"
 
+[pref.ui.copy_codes]
+name = "Copy verification codes"
+desc = "A notification with a one-time code (a login's, a bank's) gets a Copy code button. The code stays out of the history"
+words = "code verification otp password copy 2fa"
+
+[pref.ui.lock_bubbles]
+name = "Caps Lock, Num Lock and keyboard language"
+desc = "A short alert when one of them changes"
+words = "caps lock num lock keyboard language layout"
+
+[pref.ui.device_battery]
+name = "Wireless devices' battery"
+desc = "Bluetooth headsets and 2.4 GHz mice on a Compx receiver (Redragon 4K, Pulsar, ATK, VXE): their battery in the control center, an alert when a headset connects and another when it drops below 20%, 10% and 5%"
+words = "bluetooth headset mouse battery wireless 2.4"
+
 [pref.notification_icons]
 name = "App icons"
 words = "icon app"
@@ -846,6 +866,11 @@ words = "pomodoro break pause"
 [pref.timer_default_secs]
 name = "Default time"
 words = "timer countdown"
+
+[pref.ui.timer_fill]
+name = "Fill the pill with the timer"
+desc = "The timer and the Pomodoro fill the pill as time goes: orange while focusing, green on a break"
+words = "timer pomodoro fill bar progress color"
 
 [pref.ui.timer_on_line]
 name = "Timer on the minimized line"
@@ -1423,7 +1448,8 @@ collapse = "Collapse"
 settings = "Settings"
 mic_on = "Unmute microphone"
 mic_off = "Mute microphone"
-mic_device = "Use {name} as the microphone"
+output_menu = "Sound output"
+mic_menu = "Microphone in use"
 sound_on = "Unmute sound"
 sound_off = "Mute sound"
 mixer = "Windows mixer"
@@ -1465,6 +1491,8 @@ title = "Your notifications"
 empty_title = "All caught up."
 empty_sub = "When a notification arrives, it shows up here."
 reply_placeholder = "Type a reply"
+copy_code = "Copy code"
+code_copied = "Copied"
 count.one = "{n} notification"
 count.other = "{n} notifications"
 unread.one = "{n} unread"
@@ -1489,6 +1517,12 @@ sign_out = "Sign out"
 ask_restart = "Restart now?"
 ask_shut_down = "Shut down now?"
 ask_sign_out = "Sign out now?"
+update_restart = "Update and restart"
+update_shut_down = "Update and shut down"
+ask_update_restart = "Update and restart now?"
+ask_update_shut_down = "Update and shut down now?"
+update = "Update"
+others_signed_in = "Other people are signed in: installing updates needs them signed out first"
 
 [keys]
 space = "Space"
@@ -1502,8 +1536,20 @@ always = "Always"
 deny = "Deny"
 
 # The island's banners.
+[devices]
+mouse = "Mouse"
+
+[headset]
+connected = "Connected"
+low = "Low battery · {pct}%"
+
 [banner]
 volume = "Volume"
+caps_lock = "Caps Lock"
+num_lock = "Num Lock"
+keyboard = "Keyboard"
+on = "On"
+off = "Off"
 muted = "Sound muted"
 
 [agent]
