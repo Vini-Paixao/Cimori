@@ -44,3 +44,10 @@ fn shown_command_hides_nothing() {
     assert_eq!(shown_command("echo ok\r\ndel x"), "echo ok ⏎ del x");
     assert_eq!(shown_command("a\u{0}b\u{1b}c"), "a·b·c");
 }
+
+#[test]
+fn shown_command_marks_invisible_unicode() {
+    assert_eq!(shown_command("calc\u{202E}lmth.exe"), "calc·lmth.exe");
+    assert_eq!(shown_command("a\u{200B}b\u{FEFF}c\u{00A0}d"), "a·b·c·d");
+    assert_eq!(shown_command("ação"), "ação");
+}

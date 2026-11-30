@@ -30,8 +30,13 @@ pub const COMMAND_MAX_LINES: usize = 8;
 /// that are seen as they are (an allowlist): printable ASCII, line breaks and tabs, and Latin letters
 /// with accents (a folder like C:\Users\João). Anything else (invisible, direction-changing, look-alike
 /// letters from other scripts) is never run.
+/// A character a command may show as it is: printable ASCII and Latin letters, never an invisible or
+/// direction-changing one.
+pub fn plain(c: char) -> bool {
+    matches!(c, ' '..='~' | '\n' | '\t' | '\u{00A1}'..='\u{00AC}' | '\u{00AE}'..='\u{017F}')
+}
+
 pub fn showable(command: &str) -> bool {
-    let plain = |c: char| matches!(c, ' '..='~' | '\n' | '\t' | '\u{00A1}'..='\u{00AC}' | '\u{00AE}'..='\u{017F}');
     !command.trim().is_empty()
         && command.chars().count() <= COMMAND_MAX_CHARS
         && command.lines().count() <= COMMAND_MAX_LINES

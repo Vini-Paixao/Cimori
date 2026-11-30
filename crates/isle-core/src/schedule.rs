@@ -55,7 +55,8 @@ pub fn shown_command(command: &str) -> String {
                 out.push_str("⏎ ");
             }
             ' ' | '\t' => if !out.ends_with(' ') { out.push(' ') },
-            c if c.is_control() => out.push('·'),
+            // (Anything else that isn't plain text, invisible or turning the text around, a dot too.)
+            c if !crate::chat::plain(c) => out.push('·'),
             c => out.push(c),
         }
     }
