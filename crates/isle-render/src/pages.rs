@@ -117,6 +117,13 @@ thread_local! {
     pub(crate) static BAR_TEXT: crate::text::Text = crate::text::Text::new();
 }
 
+/// A lock or keyboard bubble out of the minimized line (mac-island 3.4, #7520): its text and a margin,
+/// low and round like the line it grows from. (width, height, radius)
+pub fn bubble_size(text: &str) -> (f32, f32, f32) {
+    let w = BAR_TEXT.with(|t| t.width(text, 12.0, crate::text::Weight::Semibold));
+    ((w + 28.0).round(), 26.0, 13.0)
+}
+
 pub fn compact_media_keys(state: &IslandState) -> &'static [MediaKey] {
     if !state.ui.media_controls || !state.modules.media || state.media.is_none() {
         &[]

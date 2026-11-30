@@ -1164,10 +1164,17 @@ impl IsleApp {
         if !can_show {
             return;
         }
+        // Over the minimized line, a lock or keyboard change grows a bubble out of it instead (3.4).
+        let bubble = (main.mode == PillMode::Minimized || self.state.bubble) && quick[1..].contains(&title);
+        self.state.bubble = bubble;
+        if bubble {
+            main.morph(isle_render::pages::bubble_size(&format!("{title} · {subtitle}")));
+        } else {
+            let (w, h) = self.config.ui.banner_px();
+            let k = self.config.ui.banner_scale();
+            main.morph(((w * 300.0 / 440.0).round(), h, 20.0 * k));
+        }
         main.mode = PillMode::AlertBanner { title: title.into(), subtitle };
-        let (w, h) = self.config.ui.banner_px();
-        let k = self.config.ui.banner_scale();
-        main.morph(((w * 300.0 / 440.0).round(), h, 20.0 * k));
         self.banner_until = Some(Instant::now() + Duration::from_secs(2));
     }
 
@@ -1592,14 +1599,21 @@ impl IsleApp {
                 None => self.banner_until = Some(now + BANNER_FOR),
                 Some(at) if now >= at && !main.hovered && self.files_over != Some(0) => {
                     self.banner_until = None;
-                    main.mode = PillMode::CompactBar;
-                    main.morph(COMPACT);
+                    // A bubble goes back into the line it grew from.
+                    if std::mem::take(&mut self.state.bubble) {
+                        main.mode = PillMode::Minimized;
+                        main.morph(LINE);
+                    } else {
+                        main.mode = PillMode::CompactBar;
+                        main.morph(COMPACT);
+                    }
                     main.geom.glow_intensity.set_target(0.0);
                 }
                 _ => {}
             }
         } else {
             self.banner_until = None;
+            self.state.bubble = false;
         }
         self.show_alert(now);
         let auto_hide = self.config.auto_hide;
@@ -3933,5 +3947,36 @@ mod notification_tests {
         app.apply_notifications(vec![notice(1)],false);
         assert_eq!(app.islands[0].mode,PillMode::CompactBar);
         assert_eq!(app.state.notifications.unread_count(),1);
+    }
+}
+
+#[cfg(test)]
+mod pack4_tests {
+    use super::*;
+    use isle_platform_win::keyboard_state::KeyboardEvent;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn lock_bubble_grows_from_the_line() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.config.ui.lock_bubbles = true;
+        app.islands[0].mode = PillMode::Minimized;
+        app.apply_keyboard(KeyboardEvent::CapsLock(true));
+        assert!(matches!(app.islands[0].mode, PillMode::AlertBanner { .. }));
+        assert!(app.state.bubble);
+        let t = Instant::now();
+        app.on_deadlines(t);
+        app.on_deadlines(t + Duration::from_secs(3));
+        assert_eq!(app.islands[0].mode, PillMode::Minimized);
+        assert!(!app.state.bubble);
+    }
+
+    #[test]
+    fn open_pill_keeps_the_banner() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.config.ui.lock_bubbles = true;
+        app.apply_keyboard(KeyboardEvent::CapsLock(true));
+        assert!(matches!(app.islands[0].mode, PillMode::AlertBanner { .. }));
+        assert!(!app.state.bubble);
     }
 }

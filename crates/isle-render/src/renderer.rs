@@ -430,6 +430,10 @@ impl PillRenderer {
                 }
             }
             PillMode::CompactBar => self.draw_compact(lx, y, lw, lh, state),
+            PillMode::AlertBanner { title, subtitle } if state.bubble => {
+                let text = format!("{title} · {subtitle}");
+                self.centered_label(&text, lx + lw * 0.5, centered_top(y, lh, 12.), 12., Weight::Semibold, white());
+            }
             PillMode::AlertBanner { title, subtitle } => {
                 // Port of BannerScale (mac-island 3.1.1): the contents grow with the banner's size,
                 // drawn at the screen's scale times it, so they stay sharp.
