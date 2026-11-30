@@ -298,7 +298,7 @@ fn run() {
     state.today = (NOW_MS / 1000 + UTC_OFFSET).div_euclid(86_400);
     state.agenda_day = state.today;
     state.mode = PillMode::CompactBar;
-    state.media = Some(isle_core::state::MediaInfo {
+    state.media = Some(isle_core::state::MediaInfo { shuffle: None, repeat: None,
         artwork: Some(cover()), title: "Horizonte".into(), artist: "Cimori Sessions".into(),
         playing: true, position_ms: 84_000, duration_ms: 222_000, sampled_at_ms: NOW_MS,
     });

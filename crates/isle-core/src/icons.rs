@@ -73,10 +73,14 @@ pub enum Icon {
     Minus,
     Mouse,
     Headphones,
+    Shuffle,
+    Repeat,
+    RepeatOne,
+    Pin,
 }
 pub struct IconInfo { pub glyph: u32, pub name: &'static str, pub names: [Option<&'static str>; 9] }
 impl Icon {
-    pub const ALL: [Self; 67] = [Self::Wifi,Self::Bluetooth,Self::NightLight,Self::Project,Self::Cast,Self::Captions,Self::Accessibility,Self::TaskManager,Self::Explorer,Self::Spark,Self::Controls,Self::Calendar,Self::Sun,Self::Music,Self::Bell,Self::Timer,Self::Tray,Self::Up,Self::Down,Self::Left,Self::Right,Self::Close,Self::Plus,Self::Send,Self::Stop,Self::Reset,Self::Trash,Self::Mic,Self::MicOff,Self::Volume,Self::VolumeOff,Self::Play,Self::Pause,Self::Prev,Self::Next,Self::Message,Self::Folder,Self::Clipboard,Self::Usb,Self::Pill,Self::Palette,Self::Monitor,Self::EyeOff,Self::Wave,Self::Keyboard,Self::Download,Self::Info,Self::Search,Self::Gear,Self::Power,Self::Moon,Self::Restart,Self::Lock,Self::SignOut,Self::Airplane,Self::Hotspot,Self::Contrast,Self::Crop,Self::Calculator,Self::Smile,Self::Desktop,Self::WinKey,Self::Battery,Self::Gauge,Self::Minus,Self::Mouse,Self::Headphones];
+    pub const ALL: [Self; 71] = [Self::Wifi,Self::Bluetooth,Self::NightLight,Self::Project,Self::Cast,Self::Captions,Self::Accessibility,Self::TaskManager,Self::Explorer,Self::Spark,Self::Controls,Self::Calendar,Self::Sun,Self::Music,Self::Bell,Self::Timer,Self::Tray,Self::Up,Self::Down,Self::Left,Self::Right,Self::Close,Self::Plus,Self::Send,Self::Stop,Self::Reset,Self::Trash,Self::Mic,Self::MicOff,Self::Volume,Self::VolumeOff,Self::Play,Self::Pause,Self::Prev,Self::Next,Self::Message,Self::Folder,Self::Clipboard,Self::Usb,Self::Pill,Self::Palette,Self::Monitor,Self::EyeOff,Self::Wave,Self::Keyboard,Self::Download,Self::Info,Self::Search,Self::Gear,Self::Power,Self::Moon,Self::Restart,Self::Lock,Self::SignOut,Self::Airplane,Self::Hotspot,Self::Contrast,Self::Crop,Self::Calculator,Self::Smile,Self::Desktop,Self::WinKey,Self::Battery,Self::Gauge,Self::Minus,Self::Mouse,Self::Headphones,Self::Shuffle,Self::Repeat,Self::RepeatOne,Self::Pin];
     // Port of FindIcon (mac-island 3.1.1); UI variants use the nearest existing glyph.
     pub fn info(self) -> &'static IconInfo { match self {
         Self::Wifi => &IconInfo { glyph: 0xE701, name: "wifi", names: [Some("wifi_1"),Some("wifi-outline"),Some("wifi"),Some("wifi"),Some("wifi-high"),Some("wifi"),Some("wifi"),Some("wifi"),Some("wifi")] },
@@ -146,6 +150,10 @@ impl Icon {
         Self::Gauge => &IconInfo { glyph: 0xEC48, name: "power-mode", names: [Some("gauge"),Some("speedometer-outline"),Some("gauge"),Some("gauge"),Some("gauge"),Some("speed"),Some("speedometer"),Some("dashboard-speed"),None] },
         Self::Mouse => &IconInfo { glyph: 0xE962, name: "mouse", names: [None,None,Some("mouse"),Some("mouse"),Some("mouse"),Some("mouse"),Some("mouse"),Some("mouse"),None] },
         Self::Headphones => &IconInfo { glyph: 0xE7F6, name: "headphones", names: [Some("headphones"),Some("headset-outline"),Some("headphones"),Some("headphones"),Some("headphones"),Some("headphones"),Some("headphones"),Some("headset"),None] },
+        Self::Shuffle => &IconInfo { glyph: 0xE8B1, name: "shuffle", names: [Some("arrow_shuffle"),Some("shuffle-outline"),Some("shuffle"),Some("arrows-shuffle"),Some("shuffle"),Some("shuffle"),Some("shuffle"),Some("shuffle"),None] },
+        Self::Repeat => &IconInfo { glyph: 0xE8EE, name: "repeat", names: [Some("arrow_repeat_all"),Some("repeat-outline"),Some("repeat"),Some("repeat"),Some("repeat"),Some("repeat"),Some("repeat"),Some("repeat"),None] },
+        Self::RepeatOne => &IconInfo { glyph: 0xE8ED, name: "repeat-one", names: [Some("arrow_repeat_1"),None,Some("repeat-1"),Some("repeat-once"),Some("repeat-once"),Some("repeat_one"),Some("repeat-1"),Some("repeat-once"),None] },
+        Self::Pin => &IconInfo { glyph: 0xE718, name: "pin", names: [Some("pin"),Some("pin-outline"),Some("pin"),Some("pin"),Some("push-pin"),Some("push_pin"),Some("pin"),Some("pin"),None] },
         Self::Minus => &IconInfo { glyph: 0xE738, name: "remove", names: [Some("subtract"),Some("remove-outline"),Some("minus"),Some("minus"),Some("minus"),Some("remove"),Some("subtract"),Some("minus"),Some("minus")] },
     } }
 }

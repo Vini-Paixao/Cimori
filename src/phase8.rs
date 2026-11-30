@@ -278,6 +278,11 @@ impl IsleApp {
                 self.islands[0].morph(super::LINE);
             }
             2 if self.config.modules.notifications => self.toggle_notifications(),
+            id if id >= super::shortcuts::TAB_ACTION => {
+                if let Some(tab) = TabPage::NAV.get((id - super::shortcuts::TAB_ACTION) as usize).copied() {
+                    self.toggle_tab(tab);
+                }
+            }
             _ => {}
         }
     }

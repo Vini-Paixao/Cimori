@@ -81,7 +81,7 @@ impl Sqlite {
         Ok(statement)
     }
 
-    unsafe fn read(&self, path: &CString, cursor: &mut ReadCursor, names: &mut HashMap<String,String>) -> Result<(Vec<Notification>,bool,Vec<i64>,Vec<String>)> {
+    unsafe fn read(&self, path: &CString, cursor: &mut ReadCursor, names: &mut HashMap<String,String>) -> Result<(Vec<Notification>,bool,Vec<i64>,Vec<(String,u32)>)> {
         let mut db = SqlHandle { raw: std::ptr::null_mut(), release: self.close };
         // SQLITE_OPEN_READONLY: no CREATE, DELETE, UPDATE or journal-mode changes.
         let code = (self.open)(path.as_ptr(), &mut db.raw, 1, std::ptr::null());
@@ -135,8 +135,8 @@ impl Sqlite {
             let (app, app_len) = ((self.text)(badges.raw,0), (self.bytes)(badges.raw,0));
             let (payload, size) = ((self.blob)(badges.raw,1), (self.bytes)(badges.raw,1));
             if app.is_null() || payload.is_null() || !(1..=65_536).contains(&app_len) || !(1..=4096).contains(&size) { continue; }
-            if !super::badge_shown(std::slice::from_raw_parts(payload,size as usize)) { continue; }
-            if let Ok(app) = std::str::from_utf8(std::slice::from_raw_parts(app,app_len as usize)) { badged.push(app.to_owned()); }
+            let Some(count) = super::badge_count(std::slice::from_raw_parts(payload,size as usize)) else { continue; };
+            if let Ok(app) = std::str::from_utf8(std::slice::from_raw_parts(app,app_len as usize)) { badged.push((app.to_owned(), count)); }
         }
         // A partial/locked query must not advance the cursor and lose notifications.
         cursor.commit(max_id);
@@ -348,7 +348,7 @@ impl Signal {
 }
 
 fn publish_batch(send: &SendEvent, icons: Option<&crate::notification_icons::Resolver>,
-    items: Vec<Notification>, initial: bool, present: Vec<i64>, badged: Vec<String>) {
+    items: Vec<Notification>, initial: bool, present: Vec<i64>, badged: Vec<(String, u32)>) {
     let apps: std::collections::HashSet<String> = items.iter().map(|n| n.app_id.clone()).collect();
     send(NotificationEvent::Batch { items, initial, present, badged });
     if let Some(icons) = icons { for app in apps { icons.request(&app); } }

@@ -280,7 +280,7 @@ fn the_header_room_fits_every_tab_padded_and_follows_the_users_order() {
     s.modules = Modules { clipboard: true, shelf: true, usb: true, downloads: true, ..Modules::default() };
     s.date_text = "qua 30 set 2026".into();
     s.clock_text = "23:59".into();
-    s.media = Some(isle_core::state::MediaInfo { artwork: None, title: "a".into(), artist: "b".into(),
+    s.media = Some(isle_core::state::MediaInfo { shuffle: None, repeat: None, artwork: None, title: "a".into(), artist: "b".into(),
         playing: true, position_ms: 0, duration_ms: 1, sampled_at_ms: 0 });
     let w = isle_render::layout::header_room(&s);
     assert!(w <= isle_render::window::CANVAS_MAX_WIDTH as f32 - 8., "{w}");
@@ -305,7 +305,7 @@ fn the_music_bars_move_from_frame_to_frame() {
     isle_render::window::set_animation_level(isle_core::config::AnimationLevel::On);
     let mut s = IslandState::default();
     s.mode = PillMode::Expanded(TabPage::Weather);
-    s.media = Some(isle_core::state::MediaInfo { artwork: None, title: "a".into(), artist: "b".into(),
+    s.media = Some(isle_core::state::MediaInfo { shuffle: None, repeat: None, artwork: None, title: "a".into(), artist: "b".into(),
         playing: true, position_ms: 0, duration_ms: 1, sampled_at_ms: 0 });
     let cfg = isle_core::config::IsleConfig::default();
     let mut geom = PillGeometry::default();

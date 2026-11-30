@@ -54,6 +54,10 @@ pub struct IsleConfig {
     pub ai_claude_enabled: bool,
     pub ai_codex_enabled: bool,
     pub opencode_api_key: Option<String>,
+    /// Other services' limits for the Uso tab: JSON files another tool keeps up to date, by their
+    /// paths on this PC, ";" between them (mac-island 3.3's islandAiCustom).
+    #[serde(default)]
+    pub ai_custom_files: Option<String>,
     /// The model each provider answers the chat with, as its CLI names it ("opus"); empty: its default.
     pub ai_claude_model: String,
     pub ai_codex_model: String,
@@ -260,6 +264,11 @@ pub struct PillOptions {
     pub lyric_size: u32,
     pub media_marquee: bool,
     pub media_wheel: bool,
+    /// A short banner with the cover, title and artist when the song changes (mac-island 3.2).
+    pub song_notice: bool,
+    /// A shortcut of its own for each tab, in `TabPage::NAV`'s order (`shortcut::code`, 0 none; isle
+    /// 1.7.0's page shortcuts).
+    pub tab_keys: [u32; 12],
     pub agenda_featured_day: bool,
     pub agenda_events: bool,
     pub weather_cards: bool,
@@ -361,6 +370,8 @@ impl Default for PillOptions {
             lyric_size: 15,
             media_marquee: false,
             media_wheel: false,
+            song_notice: false,
+            tab_keys: [0; 12],
             agenda_featured_day: true,
             agenda_events: true,
             weather_cards: false,
@@ -465,6 +476,7 @@ impl Default for IsleConfig {
             ai_claude_enabled: true,
             ai_codex_enabled: true,
             opencode_api_key: None,
+            ai_custom_files: None,
             ai_claude_model: String::new(),
             ai_codex_model: String::new(),
             ai_opencode_model: String::new(),

@@ -18,6 +18,9 @@ pub struct MediaStatus {
     pub duration_ms: i64,
     /// Unix milliseconds when position was sampled (already adjusted to this time).
     pub sampled_at_ms: i64,
+    /// Shuffle and repeat as the app has them; None when it doesn't take them (mac-island 3.2).
+    pub shuffle: Option<bool>,
+    pub repeat: Option<isle_core::state::Repeat>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +28,13 @@ pub enum MediaCommand {
     PlayPause,
     Next,
     Previous,
+    Shuffle(bool),
+    Repeat(isle_core::state::Repeat),
 }
+
+/// The media watch's way to read the player again, for `send` (set while a watch runs).
+#[cfg(windows)]
+static RELOAD: std::sync::Mutex<Option<std::sync::mpsc::SyncSender<()>>> = std::sync::Mutex::new(None);
 
 #[cfg(any(windows, test))]
 #[derive(Clone, Copy)]
@@ -113,6 +122,7 @@ mod win {
     use windows::Foundation::{
         AsyncStatus, EventRegistrationToken, IAsyncOperation, TypedEventHandler,
     };
+    use windows::Media::MediaPlaybackAutoRepeatMode as RepeatMode;
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession as Session,
         GlobalSystemMediaTransportControlsSessionManager as Manager,
@@ -519,6 +529,14 @@ mod win {
                 app_id,
                 playing: playback.PlaybackStatus()? == PlaybackStatus::Playing,
                 sampled_at_ms,
+                shuffle: playback.Controls().ok().filter(|c| c.IsShuffleEnabled().unwrap_or(false))
+                    .map(|_| playback.IsShuffleActive().and_then(|v| v.Value()).unwrap_or(false)),
+                repeat: playback.Controls().ok().filter(|c| c.IsRepeatEnabled().unwrap_or(false))
+                    .map(|_| match playback.AutoRepeatMode().and_then(|v| v.Value()) {
+                        Ok(RepeatMode::List) => isle_core::state::Repeat::List,
+                        Ok(RepeatMode::Track) => isle_core::state::Repeat::Track,
+                        _ => isle_core::state::Repeat::Off,
+                    }),
                 ..MediaStatus::default()
             },
             timeline,
@@ -572,6 +590,7 @@ mod win {
     ) -> Result<MediaWatch> {
         // Coalesce bursts without blocking a WinRT event dispatch thread.
         let (tx, changes) = mpsc::sync_channel(1);
+        *super::RELOAD.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx.clone());
         let changed = Notifier {
             tx,
             epoch: Arc::new(AtomicU64::new(0)),
@@ -671,9 +690,24 @@ mod win {
                     MediaCommand::PlayPause => session.TryTogglePlayPauseAsync()?.get()?,
                     MediaCommand::Next => session.TrySkipNextAsync()?.get()?,
                     MediaCommand::Previous => session.TrySkipPreviousAsync()?.get()?,
+                    MediaCommand::Shuffle(on) => session.TryChangeShuffleActiveAsync(on)?.get()?,
+                    MediaCommand::Repeat(mode) => session.TryChangeAutoRepeatModeAsync(match mode {
+                        isle_core::state::Repeat::Off => RepeatMode::None,
+                        isle_core::state::Repeat::Track => RepeatMode::Track,
+                        isle_core::state::Repeat::List => RepeatMode::List,
+                    })?.get()?,
                 };
                 if !accepted {
                     bail!("media session rejected {cmd:?}");
+                }
+                // Port of mac-island 3.4's fix (#7627): the player read again right after, and once
+                // more a moment later, for apps that tell Windows late.
+                let reload = super::RELOAD.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if let Some(reload) = reload {
+                    thread::spawn(move || for wait in [250, 900] {
+                        thread::sleep(Duration::from_millis(wait));
+                        let _ = reload.try_send(());
+                    });
                 }
                 Ok(())
             })?

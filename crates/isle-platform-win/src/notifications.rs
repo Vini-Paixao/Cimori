@@ -229,12 +229,11 @@ pub fn open_notification(app_id: String, launch: String, launch_type: String) {
     });
 }
 
-/// `<badge value="2"/>`: the app's taskbar icon shows something (a count or a glyph), not "0"/"none".
-pub fn badge_shown(payload: &[u8]) -> bool {
-    let Ok(xml) = std::str::from_utf8(payload) else { return false; };
-    let Some(start) = xml.find("value=\"") else { return false; };
-    let value = xml[start + 7..].split('"').next().unwrap_or("");
-    !matches!(value, "" | "0" | "none")
+/// `<badge value="2"/>`: the number on the app's taskbar icon, Some(0) for a glyph, None for "0"/"none".
+pub fn badge_count(payload: &[u8]) -> Option<u32> {
+    let xml = std::str::from_utf8(payload).ok()?;
+    let value = xml[xml.find("value=\"")? + 7..].split('"').next().unwrap_or("");
+    match value { "" | "0" | "none" => None, _ => Some(value.parse().unwrap_or(0)) }
 }
 
 pub fn arrival_ms(filetime: i64) -> i64 {
@@ -244,8 +243,8 @@ pub fn arrival_ms(filetime: i64) -> i64 {
 #[derive(Debug)]
 pub enum NotificationEvent {
     AppIcon { app_id:String, image:std::sync::Arc<isle_core::artwork::Artwork> },
-    /// `present`: every toast id still in Windows' database; `badged`: the apps whose icon shows a badge.
-    Batch { items: Vec<isle_core::notifications::Notification>, initial: bool, present: Vec<i64>, badged: Vec<String> },
+    /// `present`: every toast id still in Windows' database; `badged`: the apps whose icon shows a badge, with its number (0: a glyph).
+    Batch { items: Vec<isle_core::notifications::Notification>, initial: bool, present: Vec<i64>, badged: Vec<(String, u32)> },
     Status(Option<String>),
     Open,
     Minimize,
@@ -428,11 +427,11 @@ mod tests {
 
     #[test]
     fn badge_counts_and_glyphs_show_but_zero_and_none_do_not() {
-        assert!(badge_shown(br#"<badge value="2"/>"#));
-        assert!(badge_shown(br#"<badge value="newMessage"/>"#));
-        assert!(!badge_shown(br#"<badge value="0"/>"#));
-        assert!(!badge_shown(br#"<badge value="none"/>"#));
-        assert!(!badge_shown(b"<badge/>"));
+        assert_eq!(badge_count(br#"<badge value="2"/>"#), Some(2));
+        assert_eq!(badge_count(br#"<badge value="newMessage"/>"#), Some(0));
+        assert_eq!(badge_count(br#"<badge value="0"/>"#), None);
+        assert_eq!(badge_count(br#"<badge value="none"/>"#), None);
+        assert_eq!(badge_count(b"<badge/>"), None);
     }
 
     #[test]

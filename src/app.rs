@@ -72,6 +72,8 @@ pub(crate) fn local_offset() -> i64 {
 /// whether the mouse is on it, and when it closes or hides once the mouse left.
 pub struct Presence {
     pinned: bool,
+    /// Kept open on the lyrics (isle 1.7.3's pin), while the Música tab shows.
+    lyrics_pinned: bool,
     pub geom: PillGeometry,
     pub mode: PillMode,
     hovered: bool,
@@ -88,6 +90,7 @@ impl Presence {
         Self {
             geom: PillGeometry::default(),
             pinned: false,
+            lyrics_pinned: false,
             mode: PillMode::CompactBar,
             hovered: false,
             scroll:0.,
@@ -130,6 +133,7 @@ impl Presence {
     /// The mouse away: an open panel closes, then (auto-hide) the pill hides to its line.
     fn leave(&mut self, now: Instant, auto_hide: bool, options: isle_core::config::PillOptions) {
         if self.pinned && options.arrow_pins { self.leave_at = None; return; }
+        if self.lyrics_pinned && self.mode == PillMode::Expanded(TabPage::Media) { self.leave_at = None; return; }
         let leaves = !self.hovered
             && match self.mode {
                 PillMode::Expanded(tab) => tab != TabPage::Tray || !options.tray_keep_open,
@@ -209,6 +213,11 @@ pub struct IsleApp {
     /// The holidays' and the calendar's fetches; the AI limits' loop.
     agenda_tasks: Vec<tokio::task::JoinHandle<()>>,
     usage_task: Option<tokio::task::JoinHandle<()>>,
+    /// The agents' limits as last read, and the other services' from their JSON files (the Uso tab
+    /// shows both), and those files' paths for the thread that reads them.
+    agent_usage: Vec<isle_core::state::UsageProvider>,
+    custom_usage: Vec<isle_core::state::UsageProvider>,
+    custom_usage_files: std::sync::Arc<std::sync::Mutex<String>>,
     started: Vec<&'static str>,
     tray_panel_open: bool,
     pub pomodoro: Pomodoro,
@@ -329,6 +338,20 @@ fn agent_on(c: &IsleConfig, id: &str) -> bool {
     }
 }
 
+/// The other services in the files at `paths` (";" between them), local drives only and 256 KB at
+/// most each, as mac-island 3.3 reads them; a file that can't be read adds nothing.
+fn read_custom_usage(paths: &str) -> Vec<isle_core::state::UsageProvider> {
+    let local = |p: &str| p.len() > 3 && p.as_bytes()[0].is_ascii_alphabetic() && &p[1..3] == ":\\";
+    paths.split(';').map(str::trim).filter(|p| local(p)).enumerate().flat_map(|(i, path)| {
+        let read = std::fs::metadata(path).ok().filter(|m| m.is_file() && m.len() <= isle_core::custom_usage::MAX_FILE)
+            .and_then(|m| Some((std::fs::read_to_string(path).ok()?, m.modified().ok())));
+        read.map_or_else(Vec::new, |(text, modified)| {
+            let written = modified.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
+            isle_core::custom_usage::parse(&text, written, i)
+        })
+    }).collect()
+}
+
 /// `doing`: a key of locales/ with the `{name}` ("agent.done"), or "" for the name alone.
 fn titled(provider: &str, doing: &str, project: &str) -> String {
     let name = match provider {
@@ -391,6 +414,9 @@ impl IsleApp {
             weather_task: None,
             agenda_tasks: Vec::new(),
             usage_task: None,
+            agent_usage: Vec::new(),
+            custom_usage: Vec::new(),
+            custom_usage_files: Default::default(),
             started: Vec::new(),
             tray_panel_open: false,
             pomodoro,
@@ -669,6 +695,7 @@ impl IsleApp {
         }
         if old.icon_pack != c.icon_pack || old.icon_folder != c.icon_folder { self.start_icons(); }
         self.wireless_on.store(c.ui.device_battery, std::sync::atomic::Ordering::Relaxed);
+        *self.custom_usage_files.lock().unwrap_or_else(|e| e.into_inner()) = c.ai_custom_files.clone().unwrap_or_default();
         if !c.ui.arrow_pins || !c.auto_hide { for island in &mut self.islands { island.pinned = false; } }
         isle_render::set_accent(c.accent_rgb);
         SYSTEM_ZONE.store(c.timezone_system, std::sync::atomic::Ordering::Relaxed);
@@ -1074,6 +1101,33 @@ impl IsleApp {
         self.overlay.release_keyboard();
     }
 
+    /// A tab's shortcut: the tab opens on the main island, or closes if it is the one open (never
+    /// over a permission card or a reply being typed).
+    pub(super) fn toggle_tab(&mut self, tab: TabPage) {
+        if !self.config.modules.shows(tab) || self.pending_reply.is_some() || self.islands[0].mode == PillMode::PermissionPrompt {
+            return;
+        }
+        if tab == TabPage::Notifications { return self.toggle_notifications(); }
+        let open = (self.islands[0].mode != PillMode::Expanded(tab)).then_some(tab);
+        self.islands[0].toggle(open);
+    }
+
+    /// Ctrl+Tab and the others while the mouse is on the open panel (isle 1.7.0): the next or
+    /// previous tab of those shown, or the n-th.
+    fn tab_key(&mut self, key: isle_platform_win::keyboard_state::TabKey) {
+        use isle_platform_win::keyboard_state::TabKey;
+        let PillMode::Expanded(open) = self.islands[0].mode else { return };
+        let tabs = isle_render::layout::visible_tabs(&self.config.modules);
+        if tabs.is_empty() { return; }
+        let at = tabs.iter().position(|t| *t == open).unwrap_or(0);
+        let tab = match key {
+            TabKey::Next => tabs[(at + 1) % tabs.len()],
+            TabKey::Previous => tabs[(at + tabs.len() - 1) % tabs.len()],
+            TabKey::Nth(n) => match tabs.get(n) { Some(t) => *t, None => return },
+        };
+        self.apply_ui_action_on(0, UiAction::SwitchTab(tab));
+    }
+
     fn toggle_notifications(&mut self) {
         if self.pending_reply.is_none() && self.islands[0].mode != PillMode::PermissionPrompt {
             let tab = (self.islands[0].mode != PillMode::Expanded(TabPage::Notifications)).then_some(TabPage::Notifications);
@@ -1181,14 +1235,32 @@ impl IsleApp {
         self.state.devices = mice.chain(headsets).collect();
     }
 
+    /// The song that started, for three seconds over the closed pill (never over a panel or another
+    /// banner); a click opens the Música tab.
+    fn song_banner(&mut self) {
+        let Some(m) = self.state.media.as_ref() else { return };
+        if self.state.dnd_active || !matches!(self.islands[0].mode, PillMode::CompactBar | PillMode::Minimized) { return; }
+        let mode = PillMode::AlertBanner { title: m.title.clone(), subtitle: m.artist.clone() };
+        self.islands[0].mode = mode.clone();
+        self.alert_banner = Some((mode, Opens::Tab(TabPage::Media)));
+        self.notification_banner = None;
+        let size = self.notification_banner_size();
+        self.islands[0].morph(size);
+        self.banner_until = Some(Instant::now() + Duration::from_secs(3));
+    }
+
     /// Caps Lock, Num Lock or the keyboard's language changed (mac-island 3.2–3.4's bubbles).
     fn apply_keyboard(&mut self, event: isle_platform_win::keyboard_state::KeyboardEvent) {
         use isle_platform_win::keyboard_state::KeyboardEvent;
+        let on = |on: bool| tr(if on { "banner.on" } else { "banner.off" }).to_owned();
+        if let KeyboardEvent::Tab(key) = event {
+            return self.tab_key(key);
+        }
         if !self.config.ui.lock_bubbles {
             return;
         }
-        let on = |on: bool| tr(if on { "banner.on" } else { "banner.off" }).to_owned();
         match event {
+            KeyboardEvent::Tab(_) => {}
             KeyboardEvent::CapsLock(state) => self.quick_banner(tr("banner.caps_lock"), on(state)),
             KeyboardEvent::NumLock(state) => self.quick_banner(tr("banner.num_lock"), on(state)),
             KeyboardEvent::Language(name) => self.quick_banner(tr("banner.keyboard"), name),
@@ -1331,11 +1403,19 @@ impl IsleApp {
                     self.island(island).toggle(tab); self.keep_visible_tabs();
                 }
             }
+            UiAction::PinLyrics => {
+                let presence = self.island(island);
+                presence.lyrics_pinned = !presence.lyrics_pinned;
+                presence.leave_at = None;
+            }
             UiAction::Media(key) => {
+                let media = self.state.media.as_ref();
                 let command = match key {
                     MediaKey::Previous => MediaCommand::Previous,
                     MediaKey::PlayPause => MediaCommand::PlayPause,
                     MediaKey::Next => MediaCommand::Next,
+                    MediaKey::Shuffle => MediaCommand::Shuffle(media.and_then(|m| m.shuffle) != Some(true)),
+                    MediaKey::Repeat => MediaCommand::Repeat(media.and_then(|m| m.repeat).unwrap_or_default().next()),
                 };
                 // Windows may take its time answering: never on the UI thread.
                 std::thread::spawn(move || {
@@ -1734,6 +1814,13 @@ impl IsleApp {
             length_s: status.duration_ms as f64 / 1000.0,
         };
         self.state.media_title = Some(status.title.clone());
+        // Another song: a lyrics pin lets go, and (mac-island 3.2's islandSongNotice) a short banner says it.
+        let before = self.state.media.as_ref().map(|m| (m.title.clone(), m.artist.clone()));
+        let changed = before.as_ref().is_some_and(|b| b != &(status.title.clone(), status.artist.clone()));
+        if changed {
+            for island in &mut self.islands { island.lyrics_pinned = false; }
+        }
+        let notice = changed && status.playing && self.config.ui.song_notice && self.config.modules.media;
         self.state.media = Some(MediaInfo {
             artwork: status.artwork,
             title: status.title,
@@ -1742,7 +1829,10 @@ impl IsleApp {
             position_ms: status.position_ms,
             duration_ms: status.duration_ms,
             sampled_at_ms: status.sampled_at_ms,
+            shuffle: status.shuffle,
+            repeat: status.repeat,
         });
+        if notice { self.song_banner(); }
         let key = query.key();
         if self.lyrics_key.as_deref() == Some(key.as_str()) {
             return None;
@@ -1802,18 +1892,31 @@ impl IsleApp {
                 now_unix,
             );
         }
-        self.state.usage = providers;
+        self.agent_usage = providers;
+        self.state.usage = self.agent_usage.iter().chain(&self.custom_usage).cloned().collect();
+    }
+
+    /// The other services read again from their files.
+    fn apply_custom_usage(&mut self, providers: Vec<isle_core::state::UsageProvider>) {
+        self.custom_usage = providers;
+        self.state.usage = self.agent_usage.iter().chain(&self.custom_usage).cloned().collect();
     }
 
     /// Draws every island as it is now (each its own mode and spring, the same data).
     fn present(&mut self) -> Result<()> {
         self.watch_downloads_tab();
+        for island in &mut self.islands {
+            if island.mode != PillMode::Expanded(TabPage::Media) { island.lyrics_pinned = false; }
+        }
+        isle_platform_win::keyboard_state::set_panel_keys(
+            matches!(self.islands[0].mode, PillMode::Expanded(_)) && self.islands[0].hovered && self.pending_reply.is_none());
         let alert = matches!(self.islands[0].mode, PillMode::AlertBanner { .. } | PillMode::PermissionPrompt);
         self.overlay.keep_main_shown(alert && self.config.ui.banner_over_apps);
         let gap = self.config.top_gap();
         for (i, island) in self.islands.iter().enumerate().take(self.overlay.window_count()) {
             self.state.mode = island.mode.clone();
             self.state.arrow_pinned = island.pinned;
+            self.state.lyrics_pinned = island.lyrics_pinned;
             self.state.notification_banner = self.notification_banner.as_ref()
                 .filter(|(_,mode)| i == 0 && *mode == island.mode)
                 .map(|(n,_)| n.clone());
@@ -2214,6 +2317,7 @@ impl IsleApp {
                     AppEvent::Hook(ev) => self.handle_hook_event(ev, unix_now()),
                     AppEvent::Chat(update) => self.apply_ai_update(update),
                     AppEvent::Usage(providers) => self.apply_usage(providers, unix_now()),
+                    AppEvent::CustomUsage(providers) => self.apply_custom_usage(providers),
                     AppEvent::Media(status) => {
                         if let Some(query) = self.apply_media(status) {
                             let (tx, waker) = (tx.clone(), waker.clone());
@@ -2368,6 +2472,7 @@ enum AppEvent {
     Media(Option<MediaStatus>),
     Lyrics(Lyrics),
     Usage(Vec<isle_core::state::UsageProvider>),
+    CustomUsage(Vec<isle_core::state::UsageProvider>),
     /// The forecast, or why it didn't come (the last one stays).
     Weather(Result<isle_core::weather::Weather, String>),
     Calendar(String),
@@ -2475,6 +2580,23 @@ impl IsleApp {
                 }
                 "usage" => {
                     let renew = self.config.claude_renew_login;
+                    {
+                        // The other services' files: read every 15 s (their tool rewrites them as it likes).
+                        let (tx, waker, files) = (tx.clone(), waker.clone(), self.custom_usage_files.clone());
+                        *files.lock().unwrap_or_else(|e| e.into_inner()) = self.config.ai_custom_files.clone().unwrap_or_default();
+                        std::thread::spawn(move || {
+                            let mut last = None;
+                            loop {
+                                let paths = files.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                                let read = read_custom_usage(&paths);
+                                if last.as_ref() != Some(&read) {
+                                    last = Some(read.clone());
+                                    send(&tx, &waker, AppEvent::CustomUsage(read));
+                                }
+                                std::thread::sleep(Duration::from_secs(15));
+                            }
+                        });
+                    }
                     self.usage_task = Some(rt.spawn(isle_ai::usage::run(renew, move |providers| send(&tx, &waker, AppEvent::Usage(providers)))));
                 }
                 "weather" => {
@@ -2967,7 +3089,7 @@ END:VCALENDAR");
         // After `new`, which sets the config's level ("System": off on the CI's Windows Server).
         isle_render::window::set_animation_level(isle_core::config::AnimationLevel::On);
         app.islands[0].mode = PillMode::Expanded(TabPage::ControlCenter);
-        app.state.media = Some(isle_core::state::MediaInfo { artwork: None, title: "a".into(), artist: "b".into(),
+        app.state.media = Some(isle_core::state::MediaInfo { shuffle: None, repeat: None, artwork: None, title: "a".into(), artist: "b".into(),
             playing: true, position_ms: 0, duration_ms: 200_000, sampled_at_ms: 0 });
         let now = Instant::now();
         assert!(app.sleep_for(now, 1_000_000) <= Duration::from_millis(50));
@@ -3704,6 +3826,58 @@ mod notification_tests {
         app.apply_wireless(mouse(21));
         app.apply_wireless(mouse(19));
         assert_eq!(app.alerts.len(), 1, "once for 20%");
+    }
+
+    #[test]
+    fn a_new_song_says_so_and_lets_a_lyrics_pin_go() {
+        let mut config = IsleConfig::default();
+        config.ui.song_notice = true;
+        let mut app = IsleApp::new(config);
+        let song = |title: &str| MediaStatus { title: title.into(), artist: "Artista".into(), playing: true, shuffle: Some(false), ..Default::default() };
+        app.apply_media(Some(song("Primeira")));
+        assert!(!matches!(app.islands[0].mode, PillMode::AlertBanner { .. }), "the first song read is not a change");
+        app.islands[0].mode = PillMode::Expanded(TabPage::Media);
+        app.islands[0].lyrics_pinned = true;
+        app.islands[0].mode = PillMode::CompactBar;
+        app.apply_media(Some(song("Segunda")));
+        assert!(matches!(&app.islands[0].mode, PillMode::AlertBanner { title, .. } if title == "Segunda"));
+        assert!(!app.islands[0].lyrics_pinned);
+        assert_eq!(app.state.media.as_ref().unwrap().shuffle, Some(false));
+    }
+
+    #[test]
+    fn other_services_join_the_agents_in_uso() {
+        let dir = std::env::temp_dir().join(format!("cimori-custom-usage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("uso.json");
+        std::fs::write(&file, r#"{"name": "Gemini", "windows": [{"label": "5h", "used_percentage": 42}]}"#).unwrap();
+        let read = read_custom_usage(&format!("{};\\\\server\\share\\x.json", file.display()));
+        assert_eq!(read.len(), 1, "a network path is never read");
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.apply_custom_usage(read);
+        app.apply_usage(vec![isle_core::state::UsageProvider { id: "claude".into(), name: "Claude".into(), ..Default::default() }], 0);
+        let ids: Vec<_> = app.state.usage.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["claude", "custom:0:Gemini"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn tab_shortcuts_open_close_and_step_through_the_tabs_shown() {
+        use isle_platform_win::keyboard_state::TabKey;
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.toggle_tab(TabPage::Timer);
+        assert_eq!(app.islands[0].mode, PillMode::Expanded(TabPage::Timer));
+        app.toggle_tab(TabPage::Timer);
+        assert_eq!(app.islands[0].mode, PillMode::CompactBar, "the same shortcut closes it");
+        app.toggle_tab(TabPage::Media);
+        let tabs = isle_render::layout::visible_tabs(&app.config.modules);
+        app.tab_key(TabKey::Next);
+        assert_eq!(app.islands[0].mode, PillMode::Expanded(tabs[1]));
+        app.tab_key(TabKey::Previous);
+        app.tab_key(TabKey::Previous);
+        assert_eq!(app.islands[0].mode, PillMode::Expanded(*tabs.last().unwrap()), "round to the last");
+        app.tab_key(TabKey::Nth(2));
+        assert_eq!(app.islands[0].mode, PillMode::Expanded(tabs[2]));
     }
 
     #[test]

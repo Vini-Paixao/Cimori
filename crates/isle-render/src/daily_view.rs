@@ -84,6 +84,10 @@ impl PillRenderer {
             muted(),
         );
         for hb in compute_hitboxes(canvas, w, h, top, s) {
+            if hb.action == UiAction::PinLyrics {
+                self.ui_icon(Icon::Pin, hb.x + hb.w / 2., hb.y + hb.h / 2., 14., if s.lyrics_pinned { accent() } else { muted() });
+                continue;
+            }
             if let UiAction::Media(key) = hb.action {
                 let play = key == MediaKey::PlayPause;
                 self.round(
@@ -94,17 +98,22 @@ impl PillRenderer {
                     hb.w / 2.,
                     if play { white() } else { Color::TRANSPARENT },
                 );
-                let ic = match key {
-                    MediaKey::Previous => Icon::Prev,
-                    MediaKey::Next => Icon::Next,
-                    _ => {
-                        if m.playing {
-                            Icon::Pause
-                        } else {
-                            Icon::Play
-                        }
-                    }
+                let (ic, on) = match key {
+                    MediaKey::Previous => (Icon::Prev, false),
+                    MediaKey::Next => (Icon::Next, false),
+                    MediaKey::Shuffle => (Icon::Shuffle, m.shuffle == Some(true)),
+                    MediaKey::Repeat => match m.repeat {
+                        Some(isle_core::state::Repeat::Track) => (Icon::RepeatOne, true),
+                        Some(isle_core::state::Repeat::List) => (Icon::Repeat, true),
+                        _ => (Icon::Repeat, false),
+                    },
+                    MediaKey::PlayPause => (if m.playing { Icon::Pause } else { Icon::Play }, false),
                 };
+                if matches!(key, MediaKey::Shuffle | MediaKey::Repeat) {
+                    // Lit while on, dim while off, as the players draw them.
+                    self.ui_icon(ic, hb.x + hb.w / 2., hb.y + hb.h / 2., 16., if on { accent() } else { muted() });
+                    continue;
+                }
                 self.ui_icon(
                     ic,
                     hb.x + hb.w / 2.,

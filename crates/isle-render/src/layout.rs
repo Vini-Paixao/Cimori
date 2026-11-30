@@ -358,6 +358,16 @@ pub fn expanded_hitboxes(canvas: f32, w: f32, h: f32, top: f32, s: &IslandState)
                     UiAction::Media(k),
                 );
             }
+            let media = s.media.as_ref();
+            for (side, key, shown) in [(-1.0, MediaKey::Shuffle, media.is_some_and(|m| m.shuffle.is_some())),
+                (1.0, MediaKey::Repeat, media.is_some_and(|m| m.repeat.is_some()))] {
+                if shown {
+                    add(w / 2.0 + side * 132.0 - 16.0, BODY + MEDIA_DROP + 161.0, 32.0, 32.0, UiAction::Media(key));
+                }
+            }
+            if s.active_lyric_line.is_some() {
+                add(w - 50.0, BODY + MEDIA_DROP + 207.0, 28.0, 28.0, UiAction::PinLyrics);
+            }
         }
         TabPage::CalendarWeather => {
             let g = crate::pages::agenda_grid(left, top, w, s);
