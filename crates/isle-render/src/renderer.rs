@@ -446,6 +446,11 @@ impl PillRenderer {
                     self.notification_icon(n,lx+12.,center+14.,32.);
                     self.notification_label(title,lx+56.,center+12.,lw-68.-room,TITLE,Weight::Semibold,white());
                     self.notification_label(subtitle,lx+56.,center+33.,lw-68.-room,SMALL,Weight::Regular,muted());
+                } else if crate::pages::song_banner(state) {
+                    let center = y + (lh - 64.) * 0.5;
+                    self.media_art(lx + 12., center + 12., 40., state);
+                    self.notification_label(title, lx + 62., center + 12., lw - 74., TITLE, Weight::Semibold, white());
+                    self.notification_label(subtitle, lx + 62., center + 33., lw - 74., SMALL, Weight::Regular, muted());
                 } else {
                     self.draw_banner(lx, y, lw, title, subtitle)
                 }
@@ -690,6 +695,8 @@ impl PillRenderer {
                         MediaKey::Next => Icon::Next,
                         MediaKey::PlayPause if state.media.as_ref().is_some_and(|media| media.playing) => Icon::Pause,
                         MediaKey::PlayPause => Icon::Play,
+                        MediaKey::Shuffle => Icon::Shuffle,
+                        MediaKey::Repeat => Icon::Repeat,
                     };
                     self.ui_icon(icon, hb.x + hb.w * 0.5, hb.y + hb.h * 0.5, 13., white());
                 }
@@ -1101,7 +1108,7 @@ mod tests {
     fn the_media_tab_shows_the_song_and_its_three_buttons() {
         let mut state = IslandState::default();
         state.mode = PillMode::Expanded(isle_core::state::TabPage::Media);
-        state.media = Some(isle_core::state::MediaInfo {
+        state.media = Some(isle_core::state::MediaInfo { shuffle: None, repeat: None,
             artwork: None,
             title: "Song".into(),
             artist: "Artist".into(),

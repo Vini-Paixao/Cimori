@@ -9,6 +9,30 @@ pub enum KeyboardEvent {
     NumLock(bool),
     /// The keyboard language of the window in front changed, by its name ("Português (Brasil)").
     Language(String),
+    /// Ctrl+Tab and the others, taken while the mouse is on the open panel (isle 1.7.0).
+    Tab(TabKey),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabKey { Next, Previous, Nth(usize) }
+
+static PANEL_KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the hook takes Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp/PgDn and Ctrl+1–9 for the island: only
+/// while the mouse is on its open panel, so the app in front keeps them otherwise.
+pub fn set_panel_keys(on: bool) {
+    PANEL_KEYS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Which tab key a key with Ctrl held is (`vk`, Shift held), if any.
+pub fn tab_key(vk: u32, shift: bool) -> Option<TabKey> {
+    match vk {
+        0x09 => Some(if shift { TabKey::Previous } else { TabKey::Next }),
+        0x21 => Some(TabKey::Previous),
+        0x22 => Some(TabKey::Next),
+        0x31..=0x39 => Some(TabKey::Nth((vk - 0x31) as usize)),
+        _ => None,
+    }
 }
 
 /// Watches Caps Lock, Num Lock and the keyboard's language on a thread of its own, for as long as
@@ -47,6 +71,7 @@ mod win {
     };
 
     const LOCK_PRESSED: u32 = WM_APP + 41;
+    const TAB_PRESSED: u32 = WM_APP + 42;
 
     thread_local! {
         static THREAD: Cell<u32> = const { Cell::new(0) };
@@ -59,6 +84,18 @@ mod win {
         if code >= 0 {
             let key = unsafe { &*(data.0 as *const KBDLLHOOKSTRUCT) };
             let down = (message.0 as u32 == WM_KEYDOWN || message.0 as u32 == WM_SYSKEYDOWN) && (key.flags.0 & LLKHF_UP.0) == 0;
+            let ctrl = || unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x11) } < 0;
+            let shift = || unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x10) } < 0;
+            if PANEL_KEYS.load(std::sync::atomic::Ordering::Relaxed) && ctrl() {
+                if let Some(tab) = tab_key(key.vkCode, shift()) {
+                    // Taken: the app in front never sees it (its key-up passes, harmless alone).
+                    if down {
+                        let code = match tab { TabKey::Next => 100, TabKey::Previous => 101, TabKey::Nth(n) => n };
+                        let _ = unsafe { PostThreadMessageW(THREAD.with(Cell::get), TAB_PRESSED, WPARAM(code), LPARAM(0)) };
+                    }
+                    return LRESULT(1);
+                }
+            }
             let which = match key.vkCode { v if v == VK_CAPITAL.0 as u32 => Some(0), v if v == VK_NUMLOCK.0 as u32 => Some(1), _ => None };
             if let Some(which) = which {
                 HELD.with(|held| {
@@ -109,6 +146,11 @@ mod win {
             match message.message {
                 LOCK_PRESSED if message.wParam.0 == 0 => { caps = !caps; on_event(KeyboardEvent::CapsLock(caps)); }
                 LOCK_PRESSED => { num = !num; on_event(KeyboardEvent::NumLock(num)); }
+                TAB_PRESSED => on_event(KeyboardEvent::Tab(match message.wParam.0 {
+                    100 => TabKey::Next,
+                    101 => TabKey::Previous,
+                    n => TabKey::Nth(n),
+                })),
                 WM_TIMER => {
                     let now = front_language();
                     if language_changed(language, now) {
@@ -126,7 +168,16 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::language_changed;
+    use super::{language_changed, tab_key, TabKey};
+
+    #[test]
+    fn the_tab_keys() {
+        assert_eq!(tab_key(0x09, false), Some(TabKey::Next));
+        assert_eq!(tab_key(0x09, true), Some(TabKey::Previous));
+        assert_eq!(tab_key(0x31, false), Some(TabKey::Nth(0)));
+        assert_eq!(tab_key(0x39, false), Some(TabKey::Nth(8)));
+        assert_eq!(tab_key(0x41, false), None, "Ctrl+A stays the app's");
+    }
 
     #[test]
     fn only_a_change_in_the_same_window_is_said() {

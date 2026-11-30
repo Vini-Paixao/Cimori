@@ -25,6 +25,7 @@ pub mod spring;
 pub mod state;
 pub mod notifications;
 pub mod one_time_code;
+pub mod custom_usage;
 pub mod tray;
 pub mod weather;
 pub mod timers;

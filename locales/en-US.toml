@@ -248,6 +248,7 @@ pill = "Pill"
 notch = "Notch"
 
 [placeholder]
+custom_usage = "C:\\Users\\you\\usage.json"
 icon_folder = "Folder with PNG and SVG"
 generated = "Generated automatically"
 windows_region = "Windows region"
@@ -622,6 +623,11 @@ words = "model opencode go chat assistant"
 name = "OpenCode Go key"
 words = "opencode api key"
 
+[pref.ai_custom_files]
+name = "Other services (JSON files)"
+desc = ".json files on this PC that another tool of yours keeps up to date, ; between them. Each service: {\"name\": \"...\", \"windows\": [{\"label\": \"5h\", \"used_percentage\": 42, \"resets_at\": 1767225600}]}"
+words = "json uso limite serviço provedor custom"
+
 [pref.claude_renew_login]
 name = "Renew the Claude sign-in for me"
 desc = "On: when the Claude Code sign-in expires on this PC, Cimori renews it in Claude Code's file, so the quotas stay right even if you only use Claude Code on another computer (SSH). Off: the quotas stop until you open Claude Code here"
@@ -780,6 +786,11 @@ words = "music font"
 [pref.ui.media_marquee]
 name = "Scroll long titles"
 words = "music marquee title"
+
+[pref.ui.song_notice]
+name = "Say when the song changes"
+desc = "A short banner with the cover, title and artist; a click opens the music"
+words = "music track song banner cover"
 
 [pref.ui.media_wheel]
 name = "Change tracks with the wheel"
@@ -1015,6 +1026,71 @@ name = "Minimize and restore"
 desc = "Click and press the keys"
 words = "shortcut keyboard win record hotkey"
 
+[pref.ui.tab_keys.media]
+name = "Open Music"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba music"
+
+[pref.ui.tab_keys.notifications]
+name = "Open Notifications"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba notifications"
+
+[pref.ui.tab_keys.timer]
+name = "Open Focus"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba focus"
+
+[pref.ui.tab_keys.shelf]
+name = "Open Shelf"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba shelf"
+
+[pref.ui.tab_keys.clipboard]
+name = "Open Clipboard"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba clipboard"
+
+[pref.ui.tab_keys.downloads]
+name = "Open Downloads"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba downloads"
+
+[pref.ui.tab_keys.agenda]
+name = "Open Calendar"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba calendar"
+
+[pref.ui.tab_keys.weather]
+name = "Open Weather"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba weather"
+
+[pref.ui.tab_keys.usb]
+name = "Open USB"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba usb"
+
+[pref.ui.tab_keys.control]
+name = "Open Controls"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba controls"
+
+[pref.ui.tab_keys.tray]
+name = "Open Tray"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba tray"
+
+[pref.ui.tab_keys.ai]
+name = "Open Usage"
+desc = "Opens or closes this tab from anywhere"
+words = "atalho teclado aba usage"
+
+[pref.info.tab_keys]
+name = "Switch tabs from the keyboard"
+desc = "With the mouse on the open panel: Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+PgUp and Ctrl+PgDn, Ctrl+1 to Ctrl+9"
+words = "ctrl tab atalho teclado aba"
+
 [pref.ui.notices_hotkey]
 name = "Open notifications"
 desc = "Click and press the keys"
@@ -1213,6 +1289,7 @@ desc = "Goes to settings"
 
 # The cards the rows sit in.
 [card]
+tabs = "Open a tab"
 language = "Language"
 cimori = "Cimori"
 clock = "Clock"
@@ -1441,6 +1518,10 @@ save_failed = "Couldn't save the file."
 
 # The tooltips under the icons.
 [tip]
+shuffle = "Shuffle"
+repeat = "Repeat"
+pin_lyrics = "Keep the lyrics open"
+unpin_lyrics = "Let the lyrics go"
 assistant = "Assistant"
 unpin = "Release the island"
 pin = "Keep the island open"

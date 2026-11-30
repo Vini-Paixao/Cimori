@@ -39,7 +39,7 @@ fn main() {
     for scale in [1.0, 1.5] {
         let mut s = IslandState::default();
         s.clock_text = "21:30".into();
-        s.media = Some(MediaInfo { artwork: None, title: "A rather long song title that must scroll".into(), artist: "Artist".into(),
+        s.media = Some(MediaInfo { shuffle: None, repeat: None, artwork: None, title: "A rather long song title that must scroll".into(), artist: "Artist".into(),
             playing: true, position_ms: 60_000, duration_ms: 180_000, sampled_at_ms: 0 });
         for tab in [TabPage::Media, TabPage::AiHub, TabPage::ControlCenter, TabPage::Notifications, TabPage::CalendarWeather] {
             s.mode = PillMode::Expanded(tab);

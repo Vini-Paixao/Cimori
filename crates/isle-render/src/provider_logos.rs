@@ -319,6 +319,11 @@ fn openai() -> tiny_skia::Path {
 }
 impl PillRenderer {
     pub(super) fn provider_logo(&mut self, id: &str, x: f32, y: f32, size: f32) {
+        // Another service, from a JSON file: no logo of its own.
+        if id.starts_with("custom:") {
+            self.ui_icon(Icon::Gauge, x + size / 2., y + size / 2., size, accent());
+            return;
+        }
         let is_claude = id.to_lowercase().contains("claude");
         let path = if is_claude { claude() } else { openai() };
         let mut paint = Paint::default();

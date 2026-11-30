@@ -113,10 +113,18 @@ impl NotificationCenter {
     /// Windows' database is the truth, like the mod's panel: a toast the app or the user
     /// removed there leaves the island too, except while its app's icon still shows a badge
     /// (the mod's MergeKeptToasts): WhatsApp replaces a chat's toast with each new message.
-    // shortcut: no cap at the badge's number (WhatsApp counts chats, not messages) and no 10 s
-    // grace for a badge that lands after its toast is gone; add either if an app needs it.
-    pub fn retain_present(&mut self, present: &[i64], badged: &[String]) {
-        self.items.retain(|n| present.contains(&n.id) || badged.iter().any(|app| app.eq_ignore_ascii_case(&n.app_id)));
+    /// `badged`: each app's badge number, 0 for a glyph (no cap). Like the mod, an app never keeps
+    /// more than its number, newest first, counting the ones still in Windows.
+    // shortcut: no 10 s grace for a badge that lands after its toast is gone; add if an app needs it.
+    pub fn retain_present(&mut self, present: &[i64], badged: &[(String, u32)]) {
+        let mut room: Vec<(&str, usize)> = badged.iter().map(|(app, count)| {
+            let shown = self.items.iter().filter(|n| present.contains(&n.id) && n.app_id.eq_ignore_ascii_case(app)).count();
+            (app.as_str(), if *count == 0 { usize::MAX } else { (*count as usize).saturating_sub(shown) })
+        }).collect();
+        // Items are newest first, so the newest kept ones take the room.
+        self.items.retain(|n| present.contains(&n.id) || room.iter_mut()
+            .find(|(app, _)| app.eq_ignore_ascii_case(&n.app_id))
+            .is_some_and(|(_, left)| if *left > 0 { *left -= 1; true } else { false }));
     }
     /// Clearing affects this island's in-memory history, never Windows' database.
     pub fn clear(&mut self) {
@@ -168,12 +176,26 @@ mod tests {
         // Three messages in one chat: each toast replaces the last one in Windows' database.
         for id in 1..=3 {
             center.receive(vec![notice(id,"WhatsApp")], false);
-            center.retain_present(&[id], &["whatsapp".into()]);
+            center.retain_present(&[id], &[("whatsapp".into(), 0)]);
         }
         assert_eq!(center.ordered().iter().map(|n| n.id).collect::<Vec<_>>(), vec![3,2,1]);
         // Chats read: the badge is gone, only what Windows still has stays.
         center.retain_present(&[], &[]);
         assert!(center.ordered().is_empty());
+    }
+
+    #[test]
+    fn kept_toasts_never_outnumber_the_badge() {
+        let mut center = NotificationCenter::default();
+        center.receive((1..=31).map(|id| notice(id,"WhatsApp")).chain([notice(40,"Mail")]).collect(), false);
+        // WhatsApp took all its toasts out of Windows but its icon still says "1": only the newest stays.
+        center.retain_present(&[40], &[("whatsapp".into(), 1)]);
+        assert_eq!(center.ordered().iter().map(|n| n.id).collect::<Vec<_>>(), vec![40,31]);
+        // One still in Windows counts toward the badge too.
+        let mut center = NotificationCenter::default();
+        center.receive((1..=5).map(|id| notice(id,"WhatsApp")).collect(), false);
+        center.retain_present(&[2], &[("whatsapp".into(), 2)]);
+        assert_eq!(center.ordered().iter().map(|n| n.id).collect::<Vec<_>>(), vec![5,2]);
     }
 
     #[test]

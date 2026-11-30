@@ -439,6 +439,30 @@ macro_rules! hotkey {
     };
 }
 
+// A tab's own shortcut (isle 1.7.0): any keys with Win, Ctrl or Alt; the same keys leave another
+// tab's, and the minimize and notices ones.
+macro_rules! tab_hotkey {
+    ($id:literal, $i:literal) => {
+        Pref { id: $id, tab: SettingsTab::Shortcuts, card: "tabs",
+            kind: PrefKind::Shortcut,
+            get: |c| PrefValue::Index(c.ui.tab_keys[$i] as usize),
+            set: |c, v| if let PrefValue::Index(i) = v {
+                let code = i as u32;
+                if code == 0 || crate::shortcut::accepts(code) {
+                    if code != 0 {
+                        for k in c.ui.tab_keys.iter_mut() { if *k == code { *k = 0; } }
+                        if c.ui.minimize_keys == code { c.ui.minimize_keys = 0; }
+                        if c.ui.notices_keys == code { c.ui.notices_keys = 0; }
+                        c.ui.minimize_hotkey = crate::shortcut::to_hotkey(c.ui.minimize_keys);
+                        c.ui.notices_hotkey = crate::shortcut::to_hotkey(c.ui.notices_keys);
+                    }
+                    c.ui.tab_keys[$i] = code;
+                }
+            },
+            enabled: |c| c.modules.shows(TabPage::NAV[$i]), restart: false }
+    };
+}
+
 static PREFS: &[Pref] = &[
     switch!("liquid_glass", Look, "colors", liquid_glass, always),
     Pref { id: "icon_pack", tab: SettingsTab::Icons, card: "pack", kind: PrefKind::Choice(&["Windows", "Fluent", "Ionicons", "Lucide", "Tabler", "Phosphor", "Material", "Bootstrap", "Iconoir", "Heroicons", "choice.your_folder"]),
@@ -585,6 +609,8 @@ static PREFS: &[Pref] = &[
         get: |c| text_opt(&c.opencode_api_key), set: |c, v| set_opt(&mut c.opencode_api_key, v), enabled: on_ai, restart: false },
     switch!("claude_renew_login", Ai, "quotas", claude_renew_login, on_ai),
     switch!("quota_alerts", Ai, "quotas", quota_alerts, on_ai),
+    Pref { id: "ai_custom_files", tab: SettingsTab::Ai, card: "quotas", kind: PrefKind::Text { secret: false, placeholder: "placeholder.custom_usage" },
+        get: |c| text_opt(&c.ai_custom_files), set: |c, v| set_opt(&mut c.ai_custom_files, v), enabled: on_ai, restart: false },
     info!("info.hooks", Ai, "hooks"),
     Pref { id: "hooks_token", tab: SettingsTab::Ai, card: "hooks", kind: PrefKind::Text { secret: true, placeholder: "placeholder.generated" }, get: |c| text_opt(&c.hooks_token), set: |c, v| if let PrefValue::Text(text) = v { let text = text.trim(); if text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()) { c.hooks_token = Some(text.into()); } }, enabled: on_ai, restart: true },
     action!("action.install_hooks", Ai, "hooks", InstallHooks),
@@ -648,6 +674,7 @@ static PREFS: &[Pref] = &[
     slider!("ui.lyric_size", Media, "lyrics", 12.0..32.0 step 1.0 "px", ui.lyric_size / 1 as u32, |c| c.modules.media && c.lyrics),
     switch!("ui.media_marquee", Media, "in_pill", ui.media_marquee, on_media),
     switch!("ui.media_wheel", Media, "in_pill", ui.media_wheel, on_media),
+    switch!("ui.song_notice", Media, "in_pill", ui.song_notice, on_media),
     Pref { id: "ui.lyric_rgb", tab: SettingsTab::Media, card: "lyrics", kind: PrefKind::Color(&[(245,241,235), (241,139,99), (122,162,247), (158,206,106)]),
         get: |c| { let (r, g, b) = c.ui.lyric_rgb; PrefValue::Rgb(r, g, b) },
         set: |c, v| if let PrefValue::Rgb(r, g, b) = v { c.ui.lyric_rgb = (r, g, b); },
@@ -729,6 +756,11 @@ static PREFS: &[Pref] = &[
     hotkey!("ui.minimize_hotkey", minimize_keys, notices_keys, always),
     hotkey!("ui.notices_hotkey", notices_keys, minimize_keys, |c| c.win_n && c.modules.notifications),
     switch!("win_n", Shortcuts, "keys", win_n, on_notifications),
+    info!("info.tab_keys", Shortcuts, "tabs"),
+    tab_hotkey!("ui.tab_keys.media", 0), tab_hotkey!("ui.tab_keys.notifications", 1), tab_hotkey!("ui.tab_keys.timer", 2),
+    tab_hotkey!("ui.tab_keys.shelf", 3), tab_hotkey!("ui.tab_keys.clipboard", 4), tab_hotkey!("ui.tab_keys.downloads", 5),
+    tab_hotkey!("ui.tab_keys.agenda", 6), tab_hotkey!("ui.tab_keys.weather", 7), tab_hotkey!("ui.tab_keys.usb", 8),
+    tab_hotkey!("ui.tab_keys.control", 9), tab_hotkey!("ui.tab_keys.tray", 10), tab_hotkey!("ui.tab_keys.ai", 11),
     // Backup
     action!("action.export", Backup, "backup", Export),
     action!("action.import", Backup, "backup", Import),

@@ -182,6 +182,22 @@ pub struct MediaInfo {
     pub duration_ms: i64,
     /// Unix ms when `position_ms` was read: while playing, the song has moved on since.
     pub sampled_at_ms: i64,
+    /// Shuffle and repeat, when the playing app takes them.
+    #[serde(default)]
+    pub shuffle: Option<bool>,
+    #[serde(default)]
+    pub repeat: Option<Repeat>,
+}
+
+/// A player's repeat: off, the whole list, or the one song (mac-island's order on its button).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Repeat { #[default] Off, List, Track }
+
+impl Repeat {
+    /// What the button turns it to: all, then one, then off.
+    pub fn next(self) -> Self {
+        match self { Self::Off => Self::List, Self::List => Self::Track, Self::Track => Self::Off }
+    }
 }
 
 impl MediaInfo {
@@ -351,6 +367,9 @@ pub struct AudioOutput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IslandState {
     pub arrow_pinned: bool,
+    /// The island kept open on the lyrics (isle 1.7.3).
+    #[serde(skip)]
+    pub lyrics_pinned: bool,
     #[serde(skip)]
     pub ui: crate::config::PillOptions,
     #[serde(skip)]
@@ -500,6 +519,7 @@ impl Default for IslandState {
     fn default() -> Self {
         Self {
             arrow_pinned: false,
+            lyrics_pinned: false,
             ui: Default::default(),
             phase8: Default::default(),
             line_hidden: false,

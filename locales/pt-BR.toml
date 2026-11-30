@@ -248,6 +248,7 @@ pill = "Pílula"
 notch = "Entalhe"
 
 [placeholder]
+custom_usage = "C:\\Users\\voce\\uso.json"
 icon_folder = "Pasta com PNG e SVG"
 generated = "Gerado automaticamente"
 windows_region = "Região do Windows"
@@ -622,6 +623,11 @@ words = "modelo opencode go chat assistente"
 name = "Chave do OpenCode Go"
 words = "opencode api chave"
 
+[pref.ai_custom_files]
+name = "Outros serviços (arquivos JSON)"
+desc = "Arquivos .json neste PC que outra ferramenta sua mantém atualizados, separados por ;. Cada serviço: {\"name\": \"...\", \"windows\": [{\"label\": \"5h\", \"used_percentage\": 42, \"resets_at\": 1767225600}]}"
+words = "json uso limite serviço provedor custom"
+
 [pref.claude_renew_login]
 name = "Renovar o login do Claude sozinha"
 desc = "Ligado: quando o login do Claude Code vence neste PC, a Cimori o renova no arquivo do Claude Code, e as cotas seguem certas mesmo usando o Claude Code só em outro computador (SSH). Desligado: as cotas param até você abrir o Claude Code aqui"
@@ -780,6 +786,11 @@ words = "música fonte"
 [pref.ui.media_marquee]
 name = "Rolar títulos longos"
 words = "música marquee título"
+
+[pref.ui.song_notice]
+name = "Avisar quando a música muda"
+desc = "Um aviso curto com a capa, o título e o artista; um clique abre a música"
+words = "música faixa aviso banner capa"
 
 [pref.ui.media_wheel]
 name = "Trocar de faixa com a roda"
@@ -1015,6 +1026,71 @@ name = "Minimizar e restaurar"
 desc = "Clique e pressione as teclas"
 words = "atalho teclado win gravar"
 
+[pref.ui.tab_keys.media]
+name = "Abrir Música"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba música"
+
+[pref.ui.tab_keys.notifications]
+name = "Abrir Avisos"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba avisos"
+
+[pref.ui.tab_keys.timer]
+name = "Abrir Foco"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba foco"
+
+[pref.ui.tab_keys.shelf]
+name = "Abrir Prateleira"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba prateleira"
+
+[pref.ui.tab_keys.clipboard]
+name = "Abrir Histórico"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba histórico"
+
+[pref.ui.tab_keys.downloads]
+name = "Abrir Downloads"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba downloads"
+
+[pref.ui.tab_keys.agenda]
+name = "Abrir Agenda"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba agenda"
+
+[pref.ui.tab_keys.weather]
+name = "Abrir Clima"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba clima"
+
+[pref.ui.tab_keys.usb]
+name = "Abrir USB"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba usb"
+
+[pref.ui.tab_keys.control]
+name = "Abrir Controle"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba controle"
+
+[pref.ui.tab_keys.tray]
+name = "Abrir Bandeja"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba bandeja"
+
+[pref.ui.tab_keys.ai]
+name = "Abrir Uso"
+desc = "Abre ou fecha esta aba de qualquer lugar"
+words = "atalho teclado aba uso"
+
+[pref.info.tab_keys]
+name = "Trocar de aba pelo teclado"
+desc = "Com o mouse sobre o painel aberto: Ctrl+Tab e Ctrl+Shift+Tab, Ctrl+PgUp e Ctrl+PgDn, Ctrl+1 a Ctrl+9"
+words = "ctrl tab atalho teclado aba"
+
 [pref.ui.notices_hotkey]
 name = "Abrir avisos"
 desc = "Clique e pressione as teclas"
@@ -1213,6 +1289,7 @@ desc = "Vai para as configurações"
 
 # The cards the rows sit in.
 [card]
+tabs = "Abrir uma aba"
 language = "Idioma"
 cimori = "Cimori"
 clock = "Relógio"
@@ -1441,6 +1518,10 @@ save_failed = "Não foi possível salvar o arquivo."
 
 # The tooltips under the icons.
 [tip]
+shuffle = "Aleatório"
+repeat = "Repetir"
+pin_lyrics = "Fixar a letra"
+unpin_lyrics = "Soltar a letra"
 assistant = "Assistente"
 unpin = "Soltar ilha"
 pin = "Fixar ilha aberta"

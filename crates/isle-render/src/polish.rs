@@ -54,9 +54,12 @@ impl PillRenderer {
             UiAction::CopyCode(..) => return,
             UiAction::TrayClick(i, _) => s.tray[i].display_name.clone(),
             UiAction::Timer(crate::pages::TimerAction::Reset) => tr("tip.reset").into(),
+            UiAction::PinLyrics => tr(if s.lyrics_pinned { "tip.unpin_lyrics" } else { "tip.pin_lyrics" }).into(),
             UiAction::Media(k) => tr(match k {
                 MediaKey::Previous => "tip.previous",
                 MediaKey::Next => "tip.next",
+                MediaKey::Shuffle => "tip.shuffle",
+                MediaKey::Repeat => "tip.repeat",
                 _ => {
                     if s.media.as_ref().is_some_and(|m| m.playing) {
                         "tip.pause"

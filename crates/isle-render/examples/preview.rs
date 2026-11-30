@@ -146,6 +146,7 @@ fn shots() {
     control.audio_inputs = ["Microfone", "HyperX Cloud"].iter().enumerate()
         .map(|(i, n)| isle_core::state::AudioOutput { id: format!("mic{i}"), name: (*n).into(), is_default: i == 0 }).collect();
     control.ui.device_battery = true;
+
     control.devices = vec![
         isle_core::state::DeviceBattery { kind: isle_core::state::DeviceKind::Mouse, name: "Mouse".into(), percent: 35, charging: false },
         isle_core::state::DeviceBattery { kind: isle_core::state::DeviceKind::Headset, name: "Galaxy Buds2".into(), percent: 15, charging: false },
@@ -576,7 +577,7 @@ O Node não está instalado. Vou instalar o nvm-windows pelo winget.", true, Non
                 let mut media = base.clone();
                 media.mode = PillMode::Expanded(TabPage::Media);
                 media.now_ms = 1_000_000;
-                media.media = Some(isle_core::state::MediaInfo {
+                media.media = Some(isle_core::state::MediaInfo { shuffle: None, repeat: None,
                     artwork: preview_art.clone(),
                     title: "Bohemian Rhapsody".into(),
                     artist: "Queen".into(),
@@ -837,6 +838,15 @@ fn phase9_shots(dir: &str, scale: f32, base: &IslandState, cfg: &IsleConfig) {
     save_shot(dir, scale, "power-menu", &power, &settled(pw, ph, pr), cfg);
     power.power_confirm = Some(isle_core::power::PowerAction::ShutDown);
     save_shot(dir, scale, "power-confirm", &power, &settled(pw, ph, pr), cfg);
+    // Música: shuffle on, repeat one, the lyrics pinned.
+    let mut playing = base.clone();
+    playing.mode = PillMode::Expanded(TabPage::Media);
+    playing.media = Some(isle_core::state::MediaInfo { shuffle: Some(true), repeat: Some(isle_core::state::Repeat::Track),
+        title: "Uma música".into(), artist: "Artista".into(), playing: true, duration_ms: 200_000, position_ms: 60_000, ..Default::default() });
+    playing.active_lyric_line = Some("uma linha da letra".into());
+    playing.lyrics_pinned = true;
+    let (mw, mh, mr) = isle_render::layout::expanded_size(TabPage::Media);
+    save_shot(dir, scale, "media-shuffle-pin", &playing, &settled(mw, mh, mr), cfg);
     // Windows updates waiting: Atualizar e reiniciar / desligar too.
     power.power_confirm = Some(isle_core::power::PowerAction::UpdateRestart);
     power.updates_waiting = true;

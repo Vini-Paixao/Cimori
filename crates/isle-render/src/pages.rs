@@ -14,6 +14,9 @@ pub enum MediaKey {
     Previous,
     PlayPause,
     Next,
+    /// The Música tab's shuffle and repeat, shown when the playing app takes them (mac-island 3.2).
+    Shuffle,
+    Repeat,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +53,9 @@ pub enum UiAction {
     SetOutput(usize),
     /// A microphone's chip: it becomes Windows' default microphone.
     SetInput(usize),
+    /// The lyrics' pin (isle 1.7.3): the island stays open on them until pressed again, the song goes,
+    /// the panel closes or an alert comes.
+    PinLyrics,
     /// The control center's output (false) or microphone (true) button: opens its list, whose rows are
     /// `SetOutput` and `SetInput`.
     AudioMenu(bool),
@@ -214,6 +220,12 @@ pub fn banner_code(state: &IslandState) -> Option<(i64, i64)> {
 /// Whether the code of this notification was copied in the last two seconds.
 pub fn code_just_copied(state: &IslandState, id: i64, arrival: i64) -> bool {
     state.code_copied.is_some_and(|(i, a, at)| (i, a) == (id, arrival) && state.now_ms - at < 2000)
+}
+
+/// Whether the banner is the song's (its title and artist are what plays): drawn with the cover.
+pub fn song_banner(state: &IslandState) -> bool {
+    let PillMode::AlertBanner { title, subtitle } = &state.mode else { return false };
+    state.media.as_ref().is_some_and(|m| &m.title == title && &m.artist == subtitle)
 }
 
 pub fn tray_page(state: &IslandState, w: f32, h: f32) -> usize {

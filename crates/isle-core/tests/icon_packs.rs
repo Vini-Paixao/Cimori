@@ -2,7 +2,7 @@ use isle_core::{config::IsleConfig, icons::{Icon, IconPack}};
 
 #[test]
 fn every_icon_has_the_upstream_glyph_and_pinned_pack_names() {
-    assert_eq!(Icon::ALL.len(), 67);
+    assert_eq!(Icon::ALL.len(), 71);
     assert_eq!(Icon::Gear.info().glyph, 0xE713);
     assert_eq!(Icon::Gear.info().name, "settings");
     assert_eq!(Icon::Send.info().glyph,0xE724);
