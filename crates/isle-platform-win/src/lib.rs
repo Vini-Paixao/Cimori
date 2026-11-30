@@ -22,6 +22,7 @@ pub mod clipboard;
 pub mod agent_window;
 pub mod downloads;
 pub mod shelf_share;
+pub mod share;
 
 /// The system's caret blink period in ms (530 when unknown); the system's "no blink" setting becomes a steady caret.
 pub fn caret_blink_ms() -> u64 {

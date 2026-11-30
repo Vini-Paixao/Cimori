@@ -32,6 +32,8 @@ windows-core = "0.58"
 version = "0.58"
 features = [
     "Foundation",
+    "ApplicationModel_DataTransfer",
+    "Storage",
     "implement",
     "Devices_Radios",
     "Win32_NetworkManagement_WiFi",

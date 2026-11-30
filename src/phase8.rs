@@ -970,6 +970,17 @@ impl IsleApp {
                     self.persist_phase8();
                 }
             }
+            ShelfShare => {
+                let uris: Vec<String> = self.phase8.shelf.items().iter().map(|item| item.uri.clone()).collect();
+                let paths = isle_platform_win::share::share_paths(&uris);
+                #[cfg(windows)]
+                if let Some(hwnd) = self.overlay.native_window().filter(|_| !paths.is_empty()) {
+                    let title = isle_core::i18n::trn("p8.share_title", paths.len() as i64, &[]);
+                    if let Err(err) = isle_platform_win::share::show(hwnd, paths, title) {
+                        tracing::warn!("compartilhar: {err:#}");
+                    }
+                }
+            }
             ShareStart => self.start_shelf_share(),
             ShareStop => self.stop_shelf_share(),
             ShareApprove | ShareDeny => {
