@@ -506,6 +506,7 @@ impl IsleApp {
         let local = now_unix as i64 + local_offset();
         self.state.clock_text = isle_core::clock::clock_text(local, &self.config);
         self.state.date_text = isle_core::clock::date_text(local, &self.config);
+        self.state.date_week = isle_core::clock::week_variants(local, &self.config);
         self.state.utc_offset_s = local_offset();
         // Only what comes within 12 hours, as Mac Island & Dock; otherwise the bar shows the date.
         let local = now_unix as i64 + local_offset();

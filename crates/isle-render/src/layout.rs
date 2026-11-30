@@ -650,15 +650,18 @@ fn bar_entries(text: &crate::text::Text, s: &IslandState) -> Vec<(isle_core::con
     let zeros = |t: &str| t.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>();
     let playing = compact_media_text(s);
     let media_keys = crate::pages::compact_media_keys(s).len() as f32 * 23.;
+    // The date as wide as its widest weekday, so the pill keeps its width from one day to the next.
+    let date_w = |t: &str| s.date_week.iter().map(|d| text.width(d, 12.0, Weight::Medium)).fold(text.width(t, 12.0, Weight::Medium), f32::max);
     let natural = |item: BarItem| -> Option<(f32, bool)> {
         match item {
             BarItem::Clock => Some((text.width(&zeros(&s.clock_text), 15.0, Weight::Semibold), false)),
             BarItem::Next => {
                 let t = next_text(s);
                 let art = if s.chat.busy { 26.0 } else { 0.0 };
-                (!t.is_empty()).then(|| (text.width(t, 12.0, Weight::Medium) + art, true))
+                let w = if s.next_countdown_text.is_none() { date_w(t) } else { text.width(t, 12.0, Weight::Medium) };
+                (!t.is_empty()).then(|| (w + art, true))
             }
-            BarItem::Date => (!s.date_text.is_empty()).then(|| (text.width(&s.date_text, 12.0, Weight::Medium), false)),
+            BarItem::Date => (!s.date_text.is_empty()).then(|| (date_w(&s.date_text), false)),
             BarItem::Media => playing.map(|t| ((text.width(t, 12.0, Weight::Medium) + 26.0).min(s.ui.media_title_width as f32) + media_keys, media_keys == 0.)),
             BarItem::Weather => (s.modules.weather && s.weather.is_some()).then_some((crate::pages::WEATHER_W, false)),
             BarItem::Notifications => (s.modules.notifications && s.notifications.unread_count() > 0).then_some((BELL_W, false)),

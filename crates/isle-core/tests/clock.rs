@@ -41,3 +41,24 @@ fn date_options() {
     c.clock_weekday = true;
     assert_eq!(date_text(t(), &c), "qua");
 }
+
+#[test]
+fn weekday_in_full() {
+    let mut c = IsleConfig::default();
+    c.clock_weekday_full = true;
+    assert_eq!(date_text(t(), &c), "quarta 11 nov");
+    assert_eq!(date_text(t() + 3 * 86_400, &c), "sábado 14 nov");
+    assert_eq!(date_text(t() + 5 * 86_400, &c), "segunda 16 nov");
+}
+
+#[test]
+fn week_variants_cover_every_day() {
+    let mut c = IsleConfig::default();
+    let v = isle_core::clock::week_variants(t(), &c);
+    assert_eq!(v.len(), 7);
+    assert!(v.contains(&"sáb 11 nov".to_string()) && v.contains(&"qua 11 nov".to_string()));
+    c.clock_weekday_full = true;
+    assert!(isle_core::clock::week_variants(t(), &c).contains(&"segunda 11 nov".to_string()));
+    c.clock_weekday = false;
+    assert!(isle_core::clock::week_variants(t(), &c).is_empty());
+}

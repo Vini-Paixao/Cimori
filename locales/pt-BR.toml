@@ -441,6 +441,11 @@ words = "relógio hora"
 name = "Dia da semana"
 words = "relógio data"
 
+[pref.clock_weekday_full]
+name = "Dia da semana por extenso"
+desc = "\"sábado\" em vez de \"sáb\". A pílula guarda a largura do dia mais longo, para não mudar de um dia para o outro."
+words = "relógio data nome inteiro"
+
 [pref.clock_date]
 name = "Dia e mês"
 words = "relógio data"

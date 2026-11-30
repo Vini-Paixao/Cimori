@@ -72,6 +72,8 @@ pub struct IsleConfig {
     pub clock_24h: bool,
     pub clock_seconds: bool,
     pub clock_weekday: bool,
+    /// The weekday's whole name ("sábado") instead of its short one (mac-island 3.4, #7562).
+    pub clock_weekday_full: bool,
     pub clock_date: bool,
     pub clock_year: bool,
     pub date_order: DateOrder,
@@ -486,6 +488,7 @@ impl Default for IsleConfig {
             clock_24h: true,
             clock_seconds: false,
             clock_weekday: true,
+            clock_weekday_full: false,
             clock_date: true,
             clock_year: false,
             date_order: DateOrder::WeekdayDayMonth,

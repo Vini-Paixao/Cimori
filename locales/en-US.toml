@@ -441,6 +441,11 @@ words = "clock time"
 name = "Day of the week"
 words = "clock date weekday"
 
+[pref.clock_weekday_full]
+name = "Weekday in full"
+desc = "\"Saturday\" instead of \"Sat\". The pill keeps the widest day's width, so it doesn't change from one day to the next."
+words = "clock date whole name"
+
 [pref.clock_date]
 name = "Day and month"
 words = "clock date"

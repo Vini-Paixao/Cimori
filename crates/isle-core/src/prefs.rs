@@ -299,6 +299,7 @@ fn on_notifications(c: &IsleConfig) -> bool { c.modules.notifications }
 fn on_timer(c: &IsleConfig) -> bool { c.modules.timer }
 fn on_tray(c: &IsleConfig) -> bool { c.modules.tray }
 fn with_date(c: &IsleConfig) -> bool { c.clock_date }
+fn with_weekday(c: &IsleConfig) -> bool { c.clock_weekday }
 
 const ACCENTS: &[(u8, u8, u8)] = &[(241, 139, 99), (122, 162, 247), (158, 206, 106), (187, 154, 247), (224, 224, 224)];
 const BACKGROUNDS: &[(u8, u8, u8)] = &[(0x1C, 0x1C, 0x1E), (32, 35, 42), (12, 12, 14), (40, 36, 48)];
@@ -513,6 +514,7 @@ static PREFS: &[Pref] = &[
         enabled: always, restart: false },
     switch!("clock_seconds", Bar, "clock", clock_seconds, always),
     switch!("clock_weekday", Bar, "clock", clock_weekday, always),
+    switch!("clock_weekday_full", Bar, "clock", clock_weekday_full, with_weekday),
     switch!("clock_date", Bar, "clock", clock_date, always),
     switch!("clock_year", Bar, "clock", clock_year, with_date),
     Pref { id: "date_order", tab: SettingsTab::Bar, card: "clock", kind: PrefKind::Choice(&["choice.day_month", "choice.month_day"]),

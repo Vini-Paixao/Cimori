@@ -433,6 +433,9 @@ pub struct IslandState {
     pub now_ms: i64,
     pub clock_text: String,
     pub date_text: String,
+    /// `date_text` with each weekday's name (`clock::week_variants`): the date's width is the widest's.
+    #[serde(default)]
+    pub date_week: Vec<String>,
     /// Local time minus UTC, in seconds (the Uso tab's "Atualizado 16:54").
     #[serde(default)]
     pub utc_offset_s: i64,
@@ -549,6 +552,7 @@ impl Default for IslandState {
             now_ms: 0,
             clock_text: "20:00".to_string(),
             date_text: String::new(),
+            date_week: Vec::new(),
             utc_offset_s: 0,
             ram_usage_pct: 42,
             volume_pct: 0,
