@@ -522,7 +522,7 @@ words = "countdown hours"
 
 [pref.accent_rgb]
 name = "Accent color"
-desc = "Selections, sliders and rings"
+desc = "Selections, sliders and rings. With the Neon theme, its palette's colors apply instead, but for \"Your color\", which starts from this one."
 words = "color theme apricot accent"
 
 [pref.background_rgb]

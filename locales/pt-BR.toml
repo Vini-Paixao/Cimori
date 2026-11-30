@@ -522,7 +522,7 @@ words = "contagem horas"
 
 [pref.accent_rgb]
 name = "Cor de destaque"
-desc = "Seleções, sliders e anéis"
+desc = "Seleções, sliders e anéis. Com o tema Neon, valem as cores da paleta dele, a não ser em \"Sua cor\", que parte desta."
 words = "cor tema damasco destaque"
 
 [pref.background_rgb]

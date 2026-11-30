@@ -579,7 +579,8 @@ static PREFS: &[Pref] = &[
     Pref { id: "accent_rgb", tab: SettingsTab::Look, card: "colors", kind: PrefKind::Color(ACCENTS),
         get: |c| { let (r, g, b) = c.accent_rgb; PrefValue::Rgb(r, g, b) },
         set: |c, v| if let PrefValue::Rgb(r, g, b) = v { c.accent_rgb = (r, g, b) },
-        enabled: always, restart: false },
+        // (Under Neon its palette colors everything, but "Sua cor", which is built from this one.)
+        enabled: |c| !c.neon || c.neon_palette == crate::neon::OWN, restart: false },
     Pref { id: "background_rgb", tab: SettingsTab::Look, card: "colors", kind: PrefKind::Color(BACKGROUNDS),
         get: |c| { let (r, g, b) = c.background_rgb; PrefValue::Rgb(r, g, b) },
         set: |c, v| if let PrefValue::Rgb(r, g, b) = v { c.background_rgb = (r, g, b) },

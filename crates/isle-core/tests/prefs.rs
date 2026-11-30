@@ -283,3 +283,14 @@ fn tab_order_moves_the_shown_tabs_and_ignores_adding_or_removing() {
     c.modules.order = [TabPage::Media; 12];
     assert_eq!(c.sanitized().modules.order, TabPage::NAV);
 }
+
+#[test]
+fn neon_takes_the_accents_place() {
+    let accent = isle_core::prefs::by_id("accent_rgb").unwrap();
+    let mut c = isle_core::config::IsleConfig::default();
+    assert!((accent.enabled)(&c));
+    c.neon = true;
+    assert!(!(accent.enabled)(&c), "the theme's palette colors everything");
+    c.neon_palette = isle_core::neon::OWN;
+    assert!((accent.enabled)(&c), "\"Sua cor\" is built from it");
+}
