@@ -719,7 +719,7 @@ fn wanted(name:&str)->bool {
 fn desktop_preview(fb:&isle_render::renderer::PillFrameBuffer,geom:&PillGeometry,state:&IslandState,cfg:&IsleConfig,scale:f32)->tiny_skia::Pixmap {
     let gray=std::env::var("ISLE_PREVIEW_BACKGROUND").ok().and_then(|v|v.parse::<u8>().ok()).unwrap_or(110);
     let mut mask=tiny_skia::Mask::new(fb.width,fb.height).unwrap();
-    if cfg.liquid_glass && state.mode!=PillMode::Minimized {
+    if cfg.glass_on() && state.mode!=PillMode::Minimized {
         let canvas=fb.width as f32/scale;let height=fb.height as f32/scale;
         if let Some(path)=isle_render::glass::glass_path(canvas,geom.width.value.clamp(4.,canvas-8.),geom.height.value.clamp(2.,height-12.),geom.corner_radius.value,cfg.top_gap(),cfg.ui.pill_style==isle_core::config::PillStyle::Notch,cfg.notch_curve,scale) {
             mask.fill_path(&path,tiny_skia::FillRule::Winding,true,tiny_skia::Transform::identity());

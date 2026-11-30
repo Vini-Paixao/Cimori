@@ -19,6 +19,15 @@ pub struct WeatherConfig {
     pub longitude: f64,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CommandDraft {
+    pub name: String,
+    pub command: String,
+    pub time: String,
+    pub days: usize,
+    pub chosen: Vec<String>,
+}
+
 /// Fields missing from an older settings.json take their default, so an update never breaks it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -26,6 +35,12 @@ pub struct IsleConfig {
     /// The interface's language, a code of i18n::LANGUAGES ("en-US"); empty: Windows' display language.
     pub language: String,
     pub liquid_glass: bool,
+    pub neon: bool,
+    pub neon_palette: usize,
+    pub neon_oled: bool,
+    pub neon_animated: bool,
+    pub neon_speed: u32,
+    pub neon_strength: u32,
     pub icon_pack: crate::icons::IconPack,
     pub icon_folder: String,
     pub monitors: Vec<String>,
@@ -42,6 +57,11 @@ pub struct IsleConfig {
     pub pomodoro_focus_secs: u32,
     pub pomodoro_break_secs: u32,
     pub timer_default_secs: u32,
+    pub scheduled_commands: Vec<crate::schedule::ScheduledCommand>,
+    pub last_command_minute: i64,
+    pub next_command_id: u64,
+    #[serde(skip)]
+    pub command_draft: CommandDraft,
     pub weather: WeatherConfig,
     /// Temperatures in °F (the mod's UsesFahrenheit).
     pub weather_fahrenheit: bool,
@@ -311,6 +331,11 @@ pub struct PillOptions {
     pub control_right_click: bool,
     pub lock_bubbles: bool,
     pub device_battery: bool,
+    pub live_activities: bool,
+    pub notice_charger: bool,
+    pub notice_low_battery: bool,
+    pub notice_quiet: bool,
+    pub notice_desktop: bool,
 }
 
 /// Port of kBannerSizes, kBannerWidths and kPillHeightPct* (mac-island 3.1.1).
@@ -402,6 +427,11 @@ impl Default for PillOptions {
             control_right_click: false,
             lock_bubbles: false,
             device_battery: false,
+            live_activities: false,
+            notice_charger: true,
+            notice_low_battery: true,
+            notice_quiet: true,
+            notice_desktop: true,
         }
     }
 }
@@ -456,6 +486,12 @@ impl Default for IsleConfig {
             language: String::new(),
             icon_pack: Default::default(),
             liquid_glass: false,
+            neon: false,
+            neon_palette: 0,
+            neon_oled: false,
+            neon_animated: false,
+            neon_speed: 50,
+            neon_strength: 50,
             icon_folder: String::new(),
             monitors: vec![r"\\.\DISPLAY1".to_string()],
             all_monitors: true,
@@ -516,6 +552,10 @@ impl Default for IsleConfig {
             holidays_country: String::new(),
             timezone_system: true,
             alert_sound: true,
+            scheduled_commands: Vec::new(),
+            last_command_minute: i64::MIN,
+            next_command_id: 1,
+            command_draft: CommandDraft::default(),
             lyrics: true,
             banners: true,
             banner_secs: 6,
@@ -607,6 +647,11 @@ impl IsleConfig {
         within(&mut self.pomodoro_break_secs, 60..=86_400, d.pomodoro_break_secs);
         within(&mut self.timer_default_secs, 60..=86_400, d.timer_default_secs);
         within(&mut self.notch_curve, 0..=100, d.notch_curve);
+        within(&mut self.neon_speed, 0..=100, d.neon_speed);
+        within(&mut self.neon_strength, 0..=100, d.neon_strength);
+        if self.neon_palette > crate::neon::OWN {
+            self.neon_palette = crate::neon::OWN - 1;
+        }
         within(&mut self.ui.hide_delay_ms, 200..=8000, d.ui.hide_delay_ms);
         within(&mut self.ui.line_expire_secs, 0..=600, d.ui.line_expire_secs);
         within(&mut self.ui.pill_height, 28..=56, d.ui.pill_height);
@@ -677,6 +722,11 @@ impl IsleConfig {
 }
 
 impl IsleConfig {
+    /// Neon has an opaque body, so the saved glass option resumes when Neon is off.
+    pub fn glass_on(&self) -> bool {
+        self.liquid_glass && !self.neon
+    }
+
     /// Room above the pill: none for the notch, which hangs from the screen's top edge.
     pub fn top_gap(&self) -> f32 {
         if self.ui.pill_style == PillStyle::Notch { 0.0 } else { self.gap_px.max(0) as f32 }

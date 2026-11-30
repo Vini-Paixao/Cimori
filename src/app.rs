@@ -29,12 +29,15 @@ use isle_core::pomodoro::{Phase, Pomodoro, PomodoroConfig};
 use isle_core::spring::PillGeometry;
 use isle_core::state::MediaInfo;
 use isle_core::state::{
-    IslandState, PermissionCard, PermissionDecision, PillMode, QuotaAlertEvent, TabPage,
+    Activity, ActivityKind, IslandState, PermissionCard, PermissionDecision, PillMode, QuotaAlertEvent,
+    TabPage,
 };
+use isle_core::system_notices::{SystemNotice, SystemSnapshot};
 use isle_platform_win::audio_osd::{self, AudioCommand, AudioEvent, AudioStatus};
 use isle_platform_win::lyrics::{self, Lyrics, LyricsStatus, TrackQuery};
 use isle_platform_win::media::{self, MediaCommand, MediaStatus};
 use isle_platform_win::notifications::{self, NotificationEvent};
+use isle_platform_win::run_command::CommandOutcome;
 use isle_platform_win::system_controls::{self, ControlCommand, ControlEvent};
 use isle_platform_win::tray::{self, TrayCommand, TrayService, TraySnapshot};
 use isle_render::pages::{MediaKey, compute_hitboxes, slider_percent};
@@ -57,6 +60,7 @@ const LINE: (f32, f32, f32) = (120.0, 5.0, 2.5);
 const EXPANDED: (f32, f32, f32) = (560.0, 450.0, 28.0);
 /// An animation frame (60 a second).
 const FRAME: Duration = Duration::from_micros(16_667);
+const NEON_FRAME: Duration = Duration::from_millis(33);
 /// São Paulo, UTC-3 (no daylight saving since 2019): the zone when Windows' is not used.
 const FALLBACK_OFFSET: i64 = -3 * 3600;
 static SYSTEM_ZONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -259,7 +263,12 @@ pub struct IsleApp {
     agenda_countdown: Option<String>,
     /// Reminders and timer ends waiting for the main island: shown one at a time (title, text,
     /// and the tab a click on it opens).
-    alerts: std::collections::VecDeque<(String, String, Option<Opens>)>,
+    alerts: std::collections::VecDeque<(String, String, Option<Opens>, Option<Activity>)>,
+    system_snapshot: Option<SystemSnapshot>,
+    system_battery_warned: Option<f64>,
+    last_command_check: Option<i64>,
+    #[cfg(test)]
+    ran_commands: Vec<u64>,
     /// The alert banner showing now and the tab its click opens.
     alert_banner: Option<(PillMode, Opens)>,
     /// Manual reminders (isle's, kept until shown) and what's typed for a new one.
@@ -312,6 +321,12 @@ fn drag_threshold() -> (f32, f32) {
     }
     #[cfg(not(windows))]
     (4., 4.)
+}
+
+fn set_theme_colors(config: &IsleConfig) {
+    let palette = config.neon.then(|| isle_core::neon::palette(config.neon_palette, config.accent_rgb));
+    isle_render::set_accent(palette.map_or(config.accent_rgb, |p| p[1]));
+    isle_render::theme::set_neon(palette);
 }
 
 fn when_text(due_ms: i64, now_ms: i64) -> String {
@@ -383,7 +398,7 @@ impl IsleApp {
         let ui = config.ui;
         let power = config.power;
         let (control_tiles, control_mixer, control_outputs) = (config.control_tiles.clone(), config.control_mixer, config.control_outputs);
-        isle_render::set_accent(config.accent_rgb);
+        set_theme_colors(&config);
         isle_render::window::set_animation_level(config.animations);
         let config_timer_ms = config.timer_default_secs.max(60) as i64 * 1000;
         let mut overlay = MultiMonitorOverlay::new(config.monitors.clone(), config.all_monitors, config.main_monitor.clone(),
@@ -446,6 +461,11 @@ impl IsleApp {
             device_batteries: Default::default(),
             agenda_countdown: None,
             alerts: Default::default(),
+            system_snapshot: None,
+            system_battery_warned: None,
+            last_command_check: None,
+            #[cfg(test)]
+            ran_commands: Vec::new(),
             alert_banner: None,
             reminders: Default::default(),
             reminder_draft: Default::default(),
@@ -511,6 +531,11 @@ impl IsleApp {
         self.state.clock_text = isle_core::clock::clock_text(local, &self.config);
         self.state.date_text = isle_core::clock::date_text(local, &self.config);
         self.state.date_week = isle_core::clock::week_variants(local, &self.config);
+        let minute = local.div_euclid(60);
+        if self.last_command_check != Some(minute) {
+            self.last_command_check = Some(minute);
+            self.check_commands(local);
+        }
         self.state.utc_offset_s = local_offset();
         // Only what comes within 12 hours, as Mac Island & Dock; otherwise the bar shows the date.
         let local = now_unix as i64 + local_offset();
@@ -524,6 +549,56 @@ impl IsleApp {
             });
         self.remind_agenda(local / 60);
         self.refresh_timers(now_unix as i64 * 1000);
+    }
+
+    fn check_commands(&mut self, local_secs: i64) {
+        #[cfg(not(test))]
+        let Some(services) = self.services.clone() else { return };
+        let minute = local_secs.div_euclid(60);
+        let due = isle_core::schedule::due(
+            &self.config.scheduled_commands, minute, self.config.last_command_minute,
+        );
+        if due.is_empty() { return; }
+
+        // Persist before launch so restarting in the same minute cannot repeat a command.
+        let previous = std::mem::replace(&mut self.config.last_command_minute, minute);
+        for &i in &due {
+            let command = &mut self.config.scheduled_commands[i];
+            if command.once { command.on = false; }
+        }
+        if !self.save_config() {
+            self.config.last_command_minute = previous;
+            for i in due {
+                self.config.scheduled_commands[i].on = true;
+            }
+            return;
+        }
+        self.settings.dirty = true;
+
+        for i in due {
+            let command = &self.config.scheduled_commands[i];
+            #[cfg(test)]
+            self.ran_commands.push(command.id);
+            #[cfg(not(test))]
+            {
+                let (name, command) = (command.name.clone(), command.command.clone());
+                let (tx, waker) = (services.tx.clone(), services.waker.clone());
+                services.rt.spawn_blocking(move || {
+                    let outcome = isle_platform_win::run_command::run(&command, Duration::from_secs(10 * 60));
+                    send(&tx, &waker, AppEvent::CommandDone(name, outcome));
+                });
+            }
+        }
+    }
+
+    fn apply_command_done(&mut self, name: String, outcome: CommandOutcome) {
+        let text = match (outcome.code, outcome.error_line.as_deref()) {
+            (None, _) => tr("cmd.killed").to_owned(),
+            (Some(0), _) => tr("cmd.ok").to_owned(),
+            (Some(code), Some(line)) => trf("cmd.failed", &[("code", &code), ("line", &line)]),
+            (Some(code), None) => trf("cmd.failed_code", &[("code", &code)]),
+        };
+        self.alert(&name, &text, None);
     }
 
     /// The agenda's reminders due at `now` (local minutes since 1970): each once, on time or up to
@@ -658,7 +733,11 @@ impl IsleApp {
 
     /// Something the main island should say (a reminder, a timer's end): queued, shown when it can.
     fn alert(&mut self, title: &str, text: &str, opens: Option<TabPage>) {
-        self.alerts.push_back((title.to_owned(), text.to_owned(), opens.map(Opens::Tab)));
+        self.alert_with_activity(title, text, opens, None);
+    }
+
+    fn alert_with_activity(&mut self, title: &str, text: &str, opens: Option<TabPage>, activity: Option<Activity>) {
+        self.alerts.push_back((title.to_owned(), text.to_owned(), opens.map(Opens::Tab), activity));
     }
 
     /// The next queued alert as a banner, when the main island is free: compact or hidden (no
@@ -666,7 +745,7 @@ impl IsleApp {
     fn show_alert(&mut self, now: Instant) {
         if self.alerts.is_empty() || self.state.dnd_active || self.pending_reply.is_some()
             || !matches!(self.islands[0].mode, PillMode::CompactBar | PillMode::Minimized) { return; }
-        let Some((title, subtitle, opens)) = self.alerts.pop_front() else { return;
+        let Some((title, subtitle, opens, activity)) = self.alerts.pop_front() else { return;
         };
         // The mod's reminder/timer sound (MessageBeep), when the banner shows (so not during Nao Perturbe).
         if self.config.alert_sound {
@@ -677,7 +756,13 @@ impl IsleApp {
         }
         self.islands[0].mode = PillMode::AlertBanner { title, subtitle };
         self.alert_banner = opens.map(|tab| (self.islands[0].mode.clone(), tab));
-        let size = self.notification_banner_size();
+        self.state.bubble = false;
+        self.state.activity = activity.filter(|_| self.config.ui.live_activities);
+        let size = if self.state.activity.is_some() {
+            isle_render::pages::activity_size(&self.config.ui)
+        } else {
+            self.notification_banner_size()
+        };
         self.islands[0].morph(size);
         self.notification_banner = None;
         self.banner_until = Some(now + BANNER_FOR);
@@ -703,7 +788,7 @@ impl IsleApp {
         self.stats_on.store(c.bar_shown().contains(&isle_core::config::BarItem::Stats), std::sync::atomic::Ordering::Relaxed);
         *self.custom_usage_files.lock().unwrap_or_else(|e| e.into_inner()) = c.ai_custom_files.clone().unwrap_or_default();
         if !c.ui.arrow_pins || !c.auto_hide { for island in &mut self.islands { island.pinned = false; } }
-        isle_render::set_accent(c.accent_rgb);
+        set_theme_colors(&c);
         SYSTEM_ZONE.store(c.timezone_system, std::sync::atomic::Ordering::Relaxed);
         isle_render::window::set_animation_level(c.animations);
         self.state.bar = c.bar_shown();
@@ -856,15 +941,16 @@ impl IsleApp {
         }
     }
 
-    fn save_config(&self) {
-        let Some(path) = &self.settings_path else { return;
-        };
-        match serde_json::to_string_pretty(&self.config) {
-            Ok(json) => {
-                if let Err(err) = isle_core::config::write_atomic(path, &json) { tracing::warn!("configurações: {err:#}"); }
-            }
-            Err(err) => tracing::warn!("configurações: {err:#}"),
+    fn save_config(&self) -> bool {
+        let Some(path) = &self.settings_path else { return cfg!(test); };
+        let result = serde_json::to_string_pretty(&self.config)
+            .map_err(anyhow::Error::from)
+            .and_then(|json| Ok(isle_core::config::write_atomic(path, &json)?));
+        if let Err(err) = result {
+            tracing::warn!("configurações: {err:#}");
+            return false;
         }
+        true
     }
 
     fn timer_action(&mut self, island: usize, action: isle_render::pages::TimerAction) {
@@ -1068,6 +1154,8 @@ impl IsleApp {
         if self.state.dnd_active || self.pending_reply.is_some()
             || !(own_banner || self.islands[0].mode == PillMode::CompactBar
                 || (self.config.ui.banner_when_hidden && self.islands[0].mode == PillMode::Minimized)) { return; }
+        self.state.activity = None;
+        self.state.bubble = false;
         self.islands[0].mode = PillMode::AlertBanner {
             title: format!("{} · {}", n.app_name.chars().take(60).collect::<String>(), n.title.chars().take(120).collect::<String>()),
             subtitle: n.body.replace('\n', " ").chars().take(180).collect(),
@@ -1154,33 +1242,70 @@ impl IsleApp {
         self.state.audio_inputs = status.inputs;
         if changed {
             let subtitle = if status.muted { tr("banner.muted").into() } else { format!("{}%", self.state.volume_pct) };
-            self.quick_banner(tr("banner.volume"), subtitle);
+            self.quick_banner(tr("banner.volume"), subtitle, Some(Activity {
+                kind: ActivityKind::Volume,
+                percent: (!status.muted).then_some(self.state.volume_pct),
+            }));
         }
     }
 
     /// A short banner for two seconds (the volume, a lock key, the keyboard's language), only over the
     /// closed pill or another of these: never over a panel, a notification or a card.
-    fn quick_banner(&mut self, title: &str, subtitle: String) {
+    fn quick_banner(&mut self, title: &str, subtitle: String, activity: Option<Activity>) {
+        let kind = activity.map(|a| a.kind);
+        if (self.state.dnd_active && kind != Some(ActivityKind::DoNotDisturb))
+            || self.pending_reply.is_some() { return; }
         let quick = ["banner.volume", "banner.caps_lock", "banner.num_lock", "banner.keyboard"].map(tr);
         let headsets: Vec<&str> = self.headsets.iter().flatten().map(|h| h.name.as_str()).collect();
         let main = &mut self.islands[0];
+        let new_notice = matches!(kind, Some(ActivityKind::Charger | ActivityKind::DoNotDisturb | ActivityKind::Desktop));
         let can_show = matches!(main.mode, PillMode::CompactBar | PillMode::Minimized)
-            || matches!(&main.mode, PillMode::AlertBanner { title, .. } if quick.contains(&title.as_str()) || headsets.contains(&title.as_str()));
+            || (!new_notice && matches!(&main.mode, PillMode::AlertBanner { title, .. } if quick.contains(&title.as_str()) || headsets.contains(&title.as_str())));
         if !can_show {
             return;
         }
         // Over the minimized line, a lock or keyboard change grows a bubble out of it instead (3.4).
         let bubble = (main.mode == PillMode::Minimized || self.state.bubble) && quick[1..].contains(&title);
         self.state.bubble = bubble;
+        self.state.activity = activity.filter(|_| self.config.ui.live_activities);
         if bubble {
             main.morph(isle_render::pages::bubble_size(&format!("{title} · {subtitle}")));
+        } else if self.state.activity.is_some() {
+            main.morph(isle_render::pages::activity_size(&self.config.ui));
         } else {
             let (w, h) = self.config.ui.banner_px();
             let k = self.config.ui.banner_scale();
             main.morph(((w * 300.0 / 440.0).round(), h, 20.0 * k));
         }
         main.mode = PillMode::AlertBanner { title: title.into(), subtitle };
+        self.alert_banner = None;
+        self.notification_banner = None;
         self.banner_until = Some(Instant::now() + Duration::from_secs(2));
+    }
+
+    fn apply_system(&mut self, mut now: SystemSnapshot) {
+        // A raw WNF reading cannot tell a user-selected profile from an automatic rule.
+        if now.quiet_fallback || now.quiet.is_none() {
+            now.quiet = self.system_snapshot.as_ref().and_then(|before| before.quiet);
+            now.quiet_fallback = false;
+        }
+        self.state.dnd_active = now.quiet.unwrap_or(false);
+        let notices = isle_core::system_notices::diff(
+            self.system_snapshot.as_ref(), &now, &mut self.system_battery_warned,
+        );
+        self.system_snapshot = Some(now);
+        for SystemNotice { kind, title, text, percent } in notices {
+            let activity = Some(Activity { kind, percent });
+            match kind {
+                ActivityKind::LowBattery if self.config.ui.notice_low_battery => {
+                    self.alert_with_activity(&title, &text, None, activity);
+                }
+                ActivityKind::Charger if self.config.ui.notice_charger => self.quick_banner(&title, text, activity),
+                ActivityKind::DoNotDisturb if self.config.ui.notice_quiet => self.quick_banner(&title, text, activity),
+                ActivityKind::Desktop if self.config.ui.notice_desktop => self.quick_banner(&title, text, activity),
+                _ => {}
+            }
+        }
     }
 
     /// The Bluetooth headsets (mac-island 3.2–3.4, `ui.device_battery`): one that connects says so with
@@ -1198,7 +1323,9 @@ impl IsleApp {
                     None => {
                         let mut text = tr("headset.connected").to_owned();
                         if let Some(percent) = headset.percent { text = format!("{text}  ·  {percent}%"); }
-                        self.quick_banner(&headset.name, text);
+                        self.quick_banner(&headset.name, text, Some(Activity {
+                            kind: ActivityKind::Headset, percent: headset.percent,
+                        }));
                     }
                     Some(old) => {
                         let level = match (old.percent, headset.percent) {
@@ -1207,7 +1334,9 @@ impl IsleApp {
                         };
                         if let Some(level) = level {
                             let text = isle_core::i18n::trf("headset.low", &[("pct", &level.to_string())]);
-                            self.alert(&headset.name, &text, None);
+                            self.alert_with_activity(&headset.name, &text, None, Some(Activity {
+                                kind: ActivityKind::HeadsetLow, percent: Some(level as u8),
+                            }));
                         }
                     }
                 }
@@ -1225,7 +1354,9 @@ impl IsleApp {
                 let was = self.wireless.iter().find(|m| m.key == mouse.key).map(|m| m.percent);
                 if let Some(level) = was.filter(|_| !mouse.charging).and_then(|was| self.device_batteries.reading(&key, was, mouse.percent)) {
                     let text = isle_core::i18n::trf("headset.low", &[("pct", &level.to_string())]);
-                    self.alert(tr("devices.mouse"), &text, Some(TabPage::ControlCenter));
+                    self.alert_with_activity(tr("devices.mouse"), &text, Some(TabPage::ControlCenter), Some(Activity {
+                        kind: ActivityKind::MouseLow, percent: Some(level as u8),
+                    }));
                 }
             }
         }
@@ -1261,6 +1392,8 @@ impl IsleApp {
         let Some(m) = self.state.media.as_ref() else { return };
         if self.state.dnd_active || !matches!(self.islands[0].mode, PillMode::CompactBar | PillMode::Minimized) { return; }
         let mode = PillMode::AlertBanner { title: m.title.clone(), subtitle: m.artist.clone() };
+        self.state.activity = None;
+        self.state.bubble = false;
         self.islands[0].mode = mode.clone();
         self.alert_banner = Some((mode, Opens::Tab(TabPage::Media)));
         self.notification_banner = None;
@@ -1279,12 +1412,13 @@ impl IsleApp {
         if !self.config.ui.lock_bubbles {
             return;
         }
-        match event {
-            KeyboardEvent::Tab(_) => {}
-            KeyboardEvent::CapsLock(state) => self.quick_banner(tr("banner.caps_lock"), on(state)),
-            KeyboardEvent::NumLock(state) => self.quick_banner(tr("banner.num_lock"), on(state)),
-            KeyboardEvent::Language(name) => self.quick_banner(tr("banner.keyboard"), name),
-        }
+        let (key, text, kind) = match event {
+            KeyboardEvent::Tab(_) => return,
+            KeyboardEvent::CapsLock(state) => ("banner.caps_lock", on(state), ActivityKind::CapsLock),
+            KeyboardEvent::NumLock(state) => ("banner.num_lock", on(state), ActivityKind::NumLock),
+            KeyboardEvent::Language(name) => ("banner.keyboard", name, ActivityKind::Keyboard),
+        };
+        self.quick_banner(tr(key), text, Some(Activity { kind, percent: None }));
     }
 
     pub fn apply_ui_action_on(&mut self, island: usize, action: UiAction) {
@@ -1612,6 +1746,7 @@ impl IsleApp {
                 None => self.banner_until = Some(now + BANNER_FOR),
                 Some(at) if now >= at && !main.hovered && self.files_over != Some(0) => {
                     self.banner_until = None;
+                    self.state.activity = None;
                     // A bubble goes back into the line it grew from.
                     if std::mem::take(&mut self.state.bubble) {
                         main.mode = PillMode::Minimized;
@@ -1627,6 +1762,7 @@ impl IsleApp {
         } else {
             self.banner_until = None;
             self.state.bubble = false;
+            self.state.activity = None;
         }
         self.show_alert(now);
         let auto_hide = self.config.auto_hide;
@@ -1732,13 +1868,15 @@ impl IsleApp {
         before != self.permission_queue.len()
     }
 
-    /// An agent's or a quota's banner. A permission card outranks it: while one waits, the banner waits
-    /// its turn behind it in the alerts' queue (`show_alert`), never covering the card.
+    /// An agent's or a quota's banner waits in the alerts' queue while a permission card is open
+    /// or Do not disturb is on.
     fn agent_banner(&mut self, title: String, subtitle: String, (w, h, r): (f32, f32, f32), glow: Option<f32>) {
-        if self.pending_reply.is_some() {
-            self.alerts.push_back((title, subtitle, None));
+        if self.pending_reply.is_some() || self.state.dnd_active {
+            self.alerts.push_back((title, subtitle, None, None));
             return;
         }
+        self.state.activity = None;
+        self.state.bubble = false;
         self.islands[0].mode = PillMode::AlertBanner { title, subtitle };
         self.islands[0].geom.morph_to(w, h, r);
         if let Some(glow) = glow { self.islands[0].geom.glow_intensity.set_target(glow); }
@@ -1747,7 +1885,7 @@ impl IsleApp {
     pub fn handle_hook_event(&mut self, ev: HookEvent, now_unix: u64) {
         self.apply_hook_event(ev, now_unix);
         // A new banner gets its own time on screen.
-        if matches!(self.islands[0].mode, PillMode::AlertBanner { .. }) {
+        if !self.state.dnd_active && matches!(self.islands[0].mode, PillMode::AlertBanner { .. }) {
             self.banner_until = None;
         }
     }
@@ -1940,9 +2078,23 @@ impl IsleApp {
             matches!(self.islands[0].mode, PillMode::Expanded(_)) && self.islands[0].hovered && self.pending_reply.is_none());
         let alert = matches!(self.islands[0].mode, PillMode::AlertBanner { .. } | PillMode::PermissionPrompt);
         self.overlay.keep_main_shown(alert && self.config.ui.banner_over_apps);
+        self.paint_islands(false)
+    }
+
+    fn paint_islands(&mut self, neon_only: bool) -> Result<()> {
         let gap = self.config.top_gap();
+        let (activity, bubble) = (self.state.activity, self.state.bubble);
+        let view = neon_only.then(|| (
+            self.state.mode.clone(), self.state.arrow_pinned, self.state.lyrics_pinned,
+            self.state.notification_banner.clone(), self.state.panel_scroll,
+            self.state.line_hidden, self.state.drop_hint,
+        ));
+        let mut result = Ok(());
         for (i, island) in self.islands.iter().enumerate().take(self.overlay.window_count()) {
+            if neon_only && !self.neon_frame_for(i) { continue; }
             self.state.mode = island.mode.clone();
+            self.state.activity = activity.filter(|_| i == 0);
+            self.state.bubble = bubble && i == 0;
             self.state.arrow_pinned = island.pinned;
             self.state.lyrics_pinned = island.lyrics_pinned;
             self.state.notification_banner = self.notification_banner.as_ref()
@@ -1952,9 +2104,21 @@ impl IsleApp {
             self.state.line_hidden = island.line_hidden;
             self.state.drop_hint = self.files_over == Some(i) && matches!(island.mode, PillMode::Expanded(_));
             let hit = HitArea::of(&island.geom, gap, &island.mode);
-            self.overlay.present(i, &island.geom, &self.state, &self.config, hit)?;
+            result = self.overlay.present(i, &island.geom, &self.state, &self.config, hit);
+            if result.is_err() { break; }
         }
-        Ok(())
+        self.state.activity = activity;
+        self.state.bubble = bubble;
+        if let Some((mode, pinned, lyrics_pinned, notification, scroll, line_hidden, drop_hint)) = view {
+            self.state.mode = mode;
+            self.state.arrow_pinned = pinned;
+            self.state.lyrics_pinned = lyrics_pinned;
+            self.state.notification_banner = notification;
+            self.state.panel_scroll = scroll;
+            self.state.line_hidden = line_hidden;
+            self.state.drop_hint = drop_hint;
+        }
+        result
     }
 
     fn notification_banner_size(&self) -> (f32, f32, f32) {
@@ -2218,9 +2382,43 @@ impl IsleApp {
         !self.state.chat.busy && self.state.chat.open && self.chat_window.and_then(|w| self.islands.get(w)).is_some_and(|i| i.mode == PillMode::Expanded(TabPage::AiHub))
     }
 
+    fn neon_frame_for(&self, index: usize) -> bool {
+        let island = &self.islands[index];
+        self.overlay.window_shown(index)
+            && (matches!(island.mode, PillMode::CompactBar | PillMode::AlertBanner { .. })
+                || (island.mode == PillMode::Minimized && !island.line_hidden))
+    }
+
+    fn has_animated_neon(&self) -> bool {
+        self.config.neon && self.config.neon_animated && isle_render::window::animations_enabled()
+            && (0..self.islands.len()).any(|i| self.neon_frame_for(i))
+    }
+
     fn sleep_for(&self, now: Instant, now_unix: u64) -> Duration {
-        let next_minute = Duration::from_secs(60 - now_unix % 60);
-        let mut sleep = next_minute;
+        let sleep = self.sleep_without_neon(now, now_unix);
+        if self.has_animated_neon() { sleep.min(NEON_FRAME) } else { sleep }
+    }
+
+    /// Extra Neon frames leave other monitors to their regular deadlines and input events.
+    fn wait_for_neon_frames(&mut self, waker: &Waker, now: Instant, regular_wait: Duration) -> Result<()> {
+        let regular_at = now + regular_wait;
+        let mut neon_at = now + NEON_FRAME;
+        loop {
+            let next = neon_at.min(regular_at);
+            if !waker.wait(Some(next.saturating_duration_since(Instant::now())))
+                || next == regular_at || Instant::now() >= regular_at {
+                return Ok(());
+            }
+            self.state.now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
+            self.paint_islands(true)?;
+            neon_at += NEON_FRAME;
+            let drawn_at = Instant::now();
+            if neon_at <= drawn_at { neon_at = drawn_at + NEON_FRAME; }
+        }
+    }
+
+    fn sleep_without_neon(&self, now: Instant, now_unix: u64) -> Duration {
+        let mut sleep = Duration::from_secs(60 - now_unix % 60);
         if self.caret_focused() || self.settings_typing() {
             let (blink, ms) = (isle_platform_win::caret_blink_ms(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64);
             if blink != u64::MAX { sleep = sleep.min(Duration::from_millis(blink - ms % blink + 5)); }
@@ -2317,6 +2515,10 @@ impl IsleApp {
             let (tx, waker) = (tx.clone(), waker.clone());
             isle_platform_win::stats::spawn(self.stats_on.clone(), move |stats| send(&tx, &waker, AppEvent::Stats(stats)));
         }
+        {
+            let (tx, waker) = (tx.clone(), waker.clone());
+            isle_platform_win::system_state::spawn(move |snapshot| send(&tx, &waker, AppEvent::System(snapshot)));
+        }
         self.services = Some(Services { rt: rt.handle().clone(), tx: tx.clone(), waker: waker.clone() });
         self.start_icons();
         self.start_modules();
@@ -2371,6 +2573,8 @@ impl IsleApp {
                     AppEvent::Audio(AudioEvent::Headsets(now)) => self.apply_headsets(now),
                     AppEvent::Wireless(mice) => self.apply_wireless(mice),
                     AppEvent::Stats(stats) => self.apply_stats(stats),
+                    AppEvent::System(snapshot) => self.apply_system(snapshot),
+                    AppEvent::CommandDone(name, outcome) => self.apply_command_done(name, outcome),
                     AppEvent::Notifications(NotificationEvent::Batch { items, initial, present, badged,
                     }) => {
                         self.apply_notifications(items,initial);
@@ -2450,10 +2654,20 @@ impl IsleApp {
 
             let now = Instant::now();
             let moving = self.islands.iter().any(|i| !i.geom.is_settled());
-            let sleep = pacer.wait(now, moving, self.sleep_for(now, unix_now()));
+            let separate_neon_frames = self.islands.len() > 1 && self.has_animated_neon();
+            let idle = if separate_neon_frames {
+                self.sleep_without_neon(now, unix_now())
+            } else {
+                self.sleep_for(now, unix_now())
+            };
+            let sleep = pacer.wait(now, moving, idle);
             // RUST_LOG=cimori::frame=debug: each frame's step, then (window.rs) its drawing and its trip to the screen.
             tracing::debug!(target: "cimori::frame", "passo {:.1} ms, espera {:.1} ms{}", dt * 1e3, sleep.as_secs_f64() * 1e3, if moving { ", animando" } else { "" });
-            waker.wait(Some(sleep));
+            if separate_neon_frames {
+                self.wait_for_neon_frames(&waker, now, sleep)?;
+            } else {
+                waker.wait(Some(sleep));
+            }
         }
     }
 }
@@ -2502,6 +2716,9 @@ enum AppEvent {
     Keyboard(isle_platform_win::keyboard_state::KeyboardEvent),
     Wireless(Vec<isle_platform_win::wireless_battery::WirelessBattery>),
     Stats(isle_core::stats::Stats),
+    System(SystemSnapshot),
+    #[cfg_attr(test, allow(dead_code))]
+    CommandDone(String, CommandOutcome),
     Controls(ControlEvent),
     Media(Option<MediaStatus>),
     Lyrics(Lyrics),
@@ -3972,6 +4189,121 @@ mod notification_tests {
 #[cfg(test)]
 mod pack4_tests {
     use super::*;
+    use isle_core::{state::ActivityKind, system_notices::SystemSnapshot};
+    use isle_core::schedule::ScheduledCommand;
+    use isle_platform_win::run_command::CommandOutcome;
+
+    #[test]
+    fn animated_neon_wakes_only_without_a_panel() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        isle_render::window::set_animation_level(isle_core::config::AnimationLevel::On);
+        app.config.neon = true;
+        app.config.neon_animated = true;
+        let (now, unix) = (Instant::now(), 1_790_000_000);
+        assert!(app.sleep_for(now, unix) <= Duration::from_millis(33));
+        app.islands[0].mode = PillMode::Expanded(TabPage::Media);
+        assert!(app.sleep_for(now, unix) > Duration::from_millis(33));
+        app.islands[0].mode = PillMode::Minimized;
+        assert!(app.sleep_for(now, unix) <= Duration::from_millis(33));
+        app.islands[0].line_hidden = true;
+        assert!(app.sleep_for(now, unix) > Duration::from_millis(33));
+    }
+
+    #[test]
+    fn neon_only_frames_target_the_closed_island_on_a_second_monitor() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        isle_render::window::set_animation_level(isle_core::config::AnimationLevel::On);
+        app.config.neon = true;
+        app.config.neon_animated = true;
+        app.islands[0].mode = PillMode::Expanded(TabPage::Media);
+        app.islands.push(Presence::new());
+        let (now, unix) = (Instant::now(), 1_790_000_000);
+        assert!(!app.neon_frame_for(0));
+        assert!(app.neon_frame_for(1));
+        assert!(app.sleep_without_neon(now, unix) > Duration::from_millis(33));
+        assert!(app.sleep_for(now, unix) <= Duration::from_millis(33));
+    }
+
+    #[test]
+    fn scheduled_command_runs_once_in_its_minute() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        let wed_0730 = isle_core::agenda::days_from_civil(2026, 11, 11) * 86_400 + 7 * 3600 + 30 * 60;
+        app.config.scheduled_commands = vec![ScheduledCommand { id: 7, name: "backup".into(), command: "x".into(),
+            minute: 450, days: 0, once: true, on: true }];
+        app.check_commands(wed_0730);
+        app.check_commands(wed_0730 + 20);
+        assert_eq!(app.ran_commands, vec![7]);
+        assert!(!app.config.scheduled_commands[0].on, "o de uma vez se desliga");
+    }
+
+    #[test]
+    fn command_result_is_an_alert() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.apply_command_done("backup".into(), CommandOutcome { code: Some(1), error_line: Some("sem disco".into()) });
+        let (title, text, ..) = app.alerts.back().unwrap();
+        assert_eq!((title.as_str(), text.as_str()), ("backup", "Falhou (código 1): sem disco"));
+    }
+
+    #[test]
+    fn live_activity_layout_only_when_on() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.config.ui.lock_bubbles = true;
+        app.apply_keyboard(KeyboardEvent::CapsLock(true));
+        assert_eq!(app.state.activity, None);
+        app.on_deadlines(Instant::now() + Duration::from_secs(10));
+        app.config.ui.live_activities = true;
+        app.apply_keyboard(KeyboardEvent::CapsLock(false));
+        assert_eq!(app.state.activity.map(|a| a.kind), Some(ActivityKind::CapsLock));
+    }
+
+    #[test]
+    fn quiet_follows_the_users_choice_and_says_so() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.apply_system(SystemSnapshot { quiet: Some(false), ..Default::default() });
+        app.apply_system(SystemSnapshot { quiet: Some(true), ..Default::default() });
+        assert!(app.state.dnd_active);
+        assert!(matches!(&app.islands[0].mode, PillMode::AlertBanner { title, .. } if title == "Não Perturbe"));
+    }
+
+    #[test]
+    fn quiet_leaves_agent_banners_in_the_queue() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.apply_system(SystemSnapshot { quiet: Some(true), ..Default::default() });
+        app.agent_banner("Claude".into(), "Concluído".into(), (360.0, 64.0, 20.0), None);
+        assert_eq!(app.islands[0].mode, PillMode::CompactBar);
+        assert_eq!(app.alerts.front().map(|alert| alert.0.as_str()), Some("Claude"));
+    }
+
+    #[test]
+    fn quiet_keeps_the_last_confirmed_choice_when_unreadable() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.apply_system(SystemSnapshot { quiet: Some(true), ..Default::default() });
+        app.apply_system(SystemSnapshot::default());
+        assert!(app.state.dnd_active);
+        assert_eq!(app.islands[0].mode, PillMode::CompactBar);
+    }
+
+    #[test]
+    fn quiet_ignores_the_automatic_fallback_for_notices() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.apply_system(SystemSnapshot { quiet: Some(false), ..Default::default() });
+        app.apply_system(SystemSnapshot {
+            quiet: Some(true), quiet_fallback: true, ..Default::default()
+        });
+        assert!(!app.state.dnd_active);
+        assert_eq!(app.islands[0].mode, PillMode::CompactBar);
+    }
+
+    #[test]
+    fn passing_notices_drop_low_battery_waits() {
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.islands[0].mode = PillMode::Expanded(TabPage::Media);
+        app.apply_system(SystemSnapshot { battery: Some((80, false)), ..Default::default() });
+        app.apply_system(SystemSnapshot { battery: Some((80, true)), ..Default::default() });
+        app.apply_system(SystemSnapshot { battery: Some((21, false)), ..Default::default() });
+        app.apply_system(SystemSnapshot { battery: Some((20, false)), ..Default::default() });
+        assert_eq!(app.alerts.len(), 1, "só a bateria fraca espera; o carregador some");
+    }
     use isle_platform_win::keyboard_state::KeyboardEvent;
     use std::time::{Duration, Instant};
 

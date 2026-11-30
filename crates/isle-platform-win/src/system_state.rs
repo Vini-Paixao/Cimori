@@ -58,12 +58,12 @@ mod win {
         let wnf = quiet_query();
         let mut last = None;
         loop {
+            let chosen = com_ready.then(quiet_chosen).flatten();
+            let quiet = chosen.or_else(|| quiet_active(wnf?));
             let snapshot = SystemSnapshot {
                 battery: battery(),
-                quiet: com_ready
-                    .then(quiet_chosen)
-                    .flatten()
-                    .or_else(|| quiet_active(wnf?)),
+                quiet,
+                quiet_fallback: chosen.is_none() && quiet.is_some(),
                 desktop: desktop(),
             };
             if last.as_ref() != Some(&snapshot) {

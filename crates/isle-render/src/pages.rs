@@ -126,6 +126,12 @@ pub fn bubble_size(text: &str) -> (f32, f32, f32) {
     ((w + 28.0).round(), 26.0, 13.0)
 }
 
+/// The live activity keeps a banner's width with a shorter, fully rounded body.
+pub fn activity_size(ui: &isle_core::config::PillOptions) -> (f32, f32, f32) {
+    let h = 44.0 * ui.banner_scale();
+    (ui.banner_px().0, h, h / 2.0)
+}
+
 pub fn compact_media_keys(state: &IslandState) -> &'static [MediaKey] {
     if !state.ui.media_controls || !state.modules.media || state.media.is_none() {
         &[]

@@ -3,6 +3,7 @@ pub mod keyboard_state;
 pub mod wireless_battery;
 pub mod stats;
 pub mod system_state;
+pub mod run_command;
 pub mod locale;
 pub mod sound;
 pub mod lyrics;

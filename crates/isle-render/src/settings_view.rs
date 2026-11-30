@@ -268,26 +268,25 @@ impl PillRenderer {
 
     fn settings_row(&mut self, row: &RowBox, view: &SettingsView, cfg: &IsleConfig) {
         let p = row.pref;
-        // The name and its description.
-        let desc = settings::desc_lines(row, &self.text, view);
         let (cx, cy, cw, ch) = settings::control_rect(row, &self.text);
-        let name = self.text.ellipsize(p.name(), settings::name_room(row, &self.text, view), 13., Weight::Regular);
-        if desc.is_empty() {
-            self.label(&name, row.x, centered_top(row.y, row.head, 13.), 13., Weight::Regular, white());
-        } else {
-            self.label(&name, row.x, row.y + 9., 13., Weight::Regular, white());
-            for (i, line) in desc.iter().enumerate() {
-                self.label(line, row.x, row.y + 28. + i as f32 * settings::DESC, 11.5, Weight::Regular, muted());
+        if p.kind != PrefKind::CommandList {
+            let desc = settings::desc_lines(row, &self.text, view);
+            let name = self.text.ellipsize(p.name(), settings::name_room(row, &self.text, view), 13., Weight::Regular);
+            if desc.is_empty() {
+                self.label(&name, row.x, centered_top(row.y, row.head, 13.), 13., Weight::Regular, white());
+            } else {
+                self.label(&name, row.x, row.y + 9., 13., Weight::Regular, white());
+                let color = if p.id == "action.add_command" && view.command_error.is_some() { red() } else { muted() };
+                for (i, line) in desc.iter().enumerate() {
+                    self.label(line, row.x, row.y + 28. + i as f32 * settings::DESC, 11.5, Weight::Regular, color);
+                }
             }
         }
         let value = (p.get)(cfg);
         let editing = view.editing.as_ref().filter(|(id, _)| *id == p.id).map(|(_, t)| t.clone());
         match p.kind {
             PrefKind::Switch => {
-                let on = value == PrefValue::Bool(true);
-                self.round(cx, cy, cw, ch, ch / 2., if on { accent() } else { off_track() });
-                let knob = if on { cx + cw - ch / 2. } else { cx + ch / 2. };
-                self.circle(knob, cy + ch / 2., ch / 2. - 3., if on { white() } else { Color::from_rgba8(207, 210, 215, 255) });
+                self.settings_switch(cx, cy, value == PrefValue::Bool(true));
             }
             PrefKind::Choice(_) => {
                 let options = p.choices();
@@ -444,12 +443,48 @@ impl PillRenderer {
                 let shown = self.text.ellipsize(&text, cw, 12., Weight::Regular);
                 self.label_right(&shown, cx + cw, centered_top(row.y, row.head, 12.), Weight::Regular, muted());
             }
+            PrefKind::CommandList => self.settings_commands(row, cfg),
         }
         if !row.enabled {
             self.round(row.x - 6., row.y, row.w + 12., row.h, 6., Color::from_rgba8(34, 38, 45, 150));
         }
         if view.focus == Some(settings::Focus::Row(p.id)) && editing.is_none() {
             self.focus_ring(cx, cy, cw, ch);
+        }
+    }
+
+    fn settings_switch(&mut self, x: f32, y: f32, on: bool) {
+        let (w, h) = settings::SWITCH;
+        self.round(x, y, w, h, h / 2., if on { accent() } else { off_track() });
+        let knob = if on { x + w - h / 2. } else { x + h / 2. };
+        self.circle(knob, y + h / 2., h / 2. - 3., if on { white() } else { Color::from_rgba8(207, 210, 215, 255) });
+    }
+
+    fn settings_commands(&mut self, row: &RowBox, cfg: &IsleConfig) {
+        use isle_core::schedule::{EVERY_DAY, WEEKDAYS, WEEKEND};
+        if cfg.scheduled_commands.is_empty() {
+            self.label(tr("cmd.none"), row.x, centered_top(row.y, row.h, 12.0), 12.0, Weight::Regular, muted());
+        }
+        for (i, command) in cfg.scheduled_commands.iter().enumerate() {
+            let (switch_x, remove_x, cy) = settings::command_controls(row, i);
+            let half = settings::COMMAND_ROW_H / 2.0;
+            if cy + half < settings::HEADER || cy - half > self.framebuffer.height as f32 / self.scale {
+                continue;
+            }
+            let days = match (command.once, command.days) {
+                (true, _) => tr("cmd.once").to_owned(),
+                (false, EVERY_DAY) => tr("cmd.every_day").to_owned(),
+                (false, WEEKDAYS) => tr("cmd.weekdays").to_owned(),
+                (false, WEEKEND) => tr("cmd.weekend").to_owned(),
+                (false, days) => isle_core::prefs::chip_choices("command_draft.chosen").iter()
+                    .enumerate().filter(|(i, _)| days & (1 << i) != 0)
+                    .map(|(_, (_, label))| tr(label)).collect::<Vec<_>>().join(", "),
+            };
+            let label = format!("{} · {:02}:{:02} · {days}", command.name, command.minute / 60, command.minute % 60);
+            let shown = self.text.ellipsize(&label, switch_x - row.x - 8.0, 12.0, Weight::Regular);
+            self.label(&shown, row.x, centered_top(cy - half, half * 2.0, 12.0), 12.0, Weight::Regular, white());
+            self.settings_switch(switch_x, cy - settings::SWITCH.1 / 2.0, command.on);
+            self.ui_icon(Icon::Close, remove_x + 12.0, cy, 10.0, muted());
         }
     }
 }

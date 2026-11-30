@@ -11,10 +11,27 @@ pub(crate) fn surface() -> Color {
 thread_local! {
     /// The settings' accent; per thread because only the UI thread draws (and tests draw in parallel).
     static ACCENT: std::cell::Cell<(u8, u8, u8)> = const { std::cell::Cell::new((241, 139, 99)) };
+    static NEON: std::cell::Cell<Option<[(u8, u8, u8); 4]>> = const { std::cell::Cell::new(None) };
 }
 /// The accent this thread draws with (`IsleConfig::accent_rgb`).
 pub fn set_accent(rgb: (u8, u8, u8)) {
     ACCENT.with(|a| a.set(rgb));
+}
+/// The current thread's neon edge colors and compact icon color.
+pub fn set_neon(p: Option<[(u8, u8, u8); 4]>) {
+    NEON.with(|neon| neon.set(p));
+}
+pub(crate) fn neon_palette() -> Option<[(u8, u8, u8); 4]> {
+    NEON.with(|neon| neon.get())
+}
+pub(crate) fn neon_icon() -> Option<Color> {
+    neon_palette().map(|p| {
+        let (r, g, b) = p[3];
+        Color::from_rgba8(r, g, b, 255)
+    })
+}
+pub fn icon() -> Color {
+    neon_icon().unwrap_or_else(white)
 }
 pub(crate) fn accent() -> Color {
     accent_alpha(255)

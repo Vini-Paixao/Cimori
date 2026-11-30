@@ -106,6 +106,7 @@ impl IsleApp {
                         trf("update.available", &[("version", &version)]),
                         tr("update.tap").into(),
                         Some(Opens::Settings(isle_core::prefs::SettingsTab::Updates)),
+                        None,
                     ));
                     self.release.told = Some(version);
                 }

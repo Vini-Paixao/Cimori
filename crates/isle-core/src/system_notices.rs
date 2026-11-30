@@ -17,8 +17,10 @@ pub struct VirtualDesktop {
 pub struct SystemSnapshot {
     /// (percent, charging)
     pub battery: Option<(u8, bool)>,
-    /// Do not disturb as the user chose it (not Windows' own, for a game or full screen).
+    /// Do not disturb, preferably from the user-selected profile.
     pub quiet: Option<bool>,
+    /// A raw WNF reading can include Windows' automatic rules for games and full screen.
+    pub quiet_fallback: bool,
     pub desktop: Option<VirtualDesktop>,
 }
 

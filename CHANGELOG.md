@@ -4,6 +4,28 @@ Todas as mudanças relevantes da Cimori. Versões no formato [SemVer](https://se
 
 ## [Não lançado]
 
+### Novo
+
+- **Dia da semana por extenso** (Barra › Relógio), com espaço reservado para o nome mais longo.
+- **Bolhas de Caps Lock, Num Lock e idioma** saem da linha quando a ilha está minimizada e voltam
+  para ela ao expirar.
+- **Compartilhar na Prateleira** abre o painel de compartilhamento do Windows com os arquivos que
+  ainda estão disponíveis.
+- **Uso do PC** (Barra) mostra CPU, GPU, RAM e temperatura quando o Windows fornece a leitura.
+  Um clique abre o Gerenciador de Tarefas.
+- **Atividades ao vivo** (Avisos › Banners) dão aos avisos do sistema um layout baixo com ícone
+  e valor. A ilha avisa ao conectar o carregador, atingir um nível de bateria fraca, mudar o
+  Não Perturbe manualmente ou trocar de área de trabalho virtual.
+- **Comandos agendados** (Foco) rodam no horário local, nos dias escolhidos ou uma única vez, e
+  avisam o resultado na ilha.
+- **Tema Neon** (Aparência), com cinco paletas, uma opção baseada na cor de destaque, preto OLED
+  e animação na pílula fechada, na linha e nos banners.
+
+### Mudou
+
+- Os avisos da Cimori respeitam o Não Perturbe que você liga no Windows. Lembretes e alertas
+  de bateria esperam na fila.
+
 ## [1.0.2] — 2026-11-27
 
 ### Novo

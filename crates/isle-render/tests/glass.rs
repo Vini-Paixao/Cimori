@@ -2,6 +2,43 @@ use isle_core::config::IsleConfig;
 use isle_render::glass::{tone, tone_graph, evaluate, glass_path};
 
 #[test]
+fn neon_turns_glass_off() {
+    let mut c = IsleConfig::default();
+    c.liquid_glass = true;
+    assert!(c.glass_on());
+    c.neon = true;
+    assert!(!c.glass_on());
+    c.neon = false;
+    assert!(c.glass_on());
+}
+
+#[test]
+fn neon_edge_takes_the_palette() {
+    use isle_core::{spring::PillGeometry, state::IslandState};
+    use isle_render::renderer::PillRenderer;
+
+    let mut cfg = IsleConfig::default();
+    cfg.background_rgb = (28, 28, 28);
+    cfg.neon_palette = 4;
+    let mut geom = PillGeometry::default();
+    geom.morph_to(220.0, 34.0, 17.0);
+    geom.width.value = 220.0;
+    geom.height.value = 34.0;
+    geom.corner_radius.value = 17.0;
+    let state = IslandState::default();
+    let mut renderer = PillRenderer::new(720, 520);
+    let pixel = |fb: &isle_render::renderer::PillFrameBuffer, y: f32| {
+        let i = ((y as u32 * fb.width + fb.width / 2) * 4) as usize;
+        <[u8; 4]>::try_from(&fb.bgra_premultiplied[i..i + 4]).unwrap()
+    };
+    let [b, g, r, _] = pixel(renderer.render(&geom, &state, &cfg), cfg.top_gap());
+    assert!(r.abs_diff(b) <= 8 && r.abs_diff(g) <= 8, "plain edge: {r}, {g}, {b}");
+    cfg.neon = true;
+    let [b, _, r, _] = pixel(renderer.render(&geom, &state, &cfg), cfg.top_gap());
+    assert!(r.saturating_sub(b) > 24, "Inferno edge: red {r}, blue {b}");
+}
+
+#[test]
 fn old_configs_leave_glass_off_and_bright_backdrops_are_held_deeper() {
     let cfg: IsleConfig=serde_json::from_str("{}").unwrap();
     assert!(!cfg.liquid_glass);

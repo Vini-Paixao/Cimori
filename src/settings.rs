@@ -303,6 +303,12 @@ impl IsleApp {
         if !(p.enabled)(&self.config) {
             return;
         }
+        if id.starts_with("command_draft.") {
+            (p.set)(&mut self.config, value);
+            self.settings.view.command_error = None;
+            self.settings.dirty = true;
+            return;
+        }
         let old = self.config.clone();
         (p.set)(&mut self.config, value);
         if self.config != old {
@@ -334,7 +340,14 @@ impl IsleApp {
     }
 
     pub(super) fn settings_action(&mut self, action: SettingsAction) {
-        if !matches!(action, SettingsAction::Edit(_)) {
+        if let SettingsAction::Edit(id) = &action {
+            if let Some((editing, _)) = &self.settings.view.editing {
+                if editing.starts_with("command_draft.") {
+                    if editing == id { return; }
+                    self.commit_edit();
+                }
+            }
+        } else {
             self.commit_edit();
         }
         if !matches!(action, SettingsAction::Record(_)) && self.settings.view.recording.take().is_some() {
@@ -365,6 +378,9 @@ impl IsleApp {
             SettingsAction::Slide(id, value) => self.set_pref(id, PrefValue::Number(value), true),
             SettingsAction::Pick(id, (r, g, b)) => self.set_pref(id, PrefValue::Rgb(r, g, b), true),
             SettingsAction::Edit(id) => {
+                if id.starts_with("command_draft.") {
+                    v.command_error = None;
+                }
                 let current = match prefs::by_id(id).map(|p| ((p.get)(&self.config), p.kind)) {
                     Some((_, PrefKind::CitySearch)) => String::new(),
                     Some((PrefValue::Text(t), _)) => t,
@@ -405,6 +421,21 @@ impl IsleApp {
                 v.focus = Some(Focus::Row(id));
             }
             SettingsAction::ClearShortcut(id) => self.set_pref(id, PrefValue::Index(0), true),
+            SettingsAction::CommandToggle(i) => {
+                if let Some(command) = self.config.scheduled_commands.get_mut(i) {
+                    command.on = !command.on;
+                    self.save_config();
+                    self.settings.dirty = true;
+                }
+            }
+            SettingsAction::CommandRemove(i) => {
+                // ponytail: edit a command by removing it and adding the changed version.
+                if i < self.config.scheduled_commands.len() {
+                    self.config.scheduled_commands.remove(i);
+                    self.save_config();
+                    self.settings.dirty = true;
+                }
+            }
         }
     }
 
@@ -599,6 +630,13 @@ impl IsleApp {
             app.settings.dirty = true;
         };
         match action {
+            AddCommand => {
+                self.settings.view.command_error = prefs::add_command(&mut self.config).err();
+                if self.settings.view.command_error.is_none() {
+                    self.save_config();
+                }
+                self.settings.dirty = true;
+            }
             PickIconFolder => self.pick_icons(),
             DeleteIconPack => self.delete_icons(),
             ReloadIcons => self.start_icons(),

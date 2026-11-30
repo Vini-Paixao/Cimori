@@ -134,6 +134,7 @@ pub enum ActionId {
     ShowWelcome,
     /// The Windhawk bridge's source to the clipboard.
     CopyBridge,
+    AddCommand,
 }
 
 /// The welcome's steps: their titles' keys and rows, in order (Mac Island & Dock's SetupStep).
@@ -167,6 +168,8 @@ pub enum PrefKind {
     CitySearch,
     /// Read-only text the app fills in (version, hooks' state).
     Info,
+    /// Scheduled commands, with a switch and a remove button on each line.
+    CommandList,
     /// Keys recorded by a click and a press (`shortcut::code` as `PrefValue::Index`; 0 none).
     Shortcut,
 }
@@ -397,8 +400,50 @@ pub fn chip_choices(id: &str) -> &'static [(&'static str, &'static str)] {
         "control_tiles" => TILE_CHIPS,
         "notch_items" => BAR_CHIPS,
         "modules.order" => TAB_CHIPS,
+        "command_draft.chosen" => COMMAND_DAY_CHIPS,
         _ => &[],
     }
+}
+
+const COMMAND_DAYS: &[&str] = &["cmd.every_day", "cmd.weekdays", "cmd.weekend", "cmd.chosen", "cmd.once"];
+const COMMAND_DAY_CHIPS: &[(&str, &str)] = &[
+    ("sun", "cmd.sun"), ("mon", "cmd.mon"), ("tue", "cmd.tue"), ("wed", "cmd.wed"),
+    ("thu", "cmd.thu"), ("fri", "cmd.fri"), ("sat", "cmd.sat"),
+];
+
+pub fn add_command(cfg: &mut IsleConfig) -> Result<(), &'static str> {
+    use crate::schedule::{EVERY_DAY, ScheduledCommand, WEEKDAYS, WEEKEND, parse_time};
+
+    let draft = &cfg.command_draft;
+    let (name, command) = (draft.name.trim(), draft.command.trim());
+    if name.is_empty() || command.is_empty() {
+        return Err("cmd.empty");
+    }
+    let minute = parse_time(&draft.time).ok_or("cmd.bad_time")?;
+    let (days, once) = match draft.days {
+        0 => (EVERY_DAY, false),
+        1 => (WEEKDAYS, false),
+        2 => (WEEKEND, false),
+        3 => {
+            let chosen = COMMAND_DAY_CHIPS.iter().enumerate().fold(0, |mask, (i, (key, _))| {
+                if draft.chosen.iter().any(|day| day == key) { mask | (1 << i) } else { mask }
+            });
+            if chosen == 0 { return Err("cmd.no_days"); }
+            (chosen, false)
+        }
+        4 => (0, true),
+        _ => return Err("cmd.no_days"),
+    };
+    let mut id = cfg.next_command_id.max(1);
+    while cfg.scheduled_commands.iter().any(|command| command.id == id) {
+        id = id.checked_add(1).unwrap_or(1);
+    }
+    cfg.scheduled_commands.push(ScheduledCommand {
+        id, name: name.to_owned(), command: command.to_owned(), minute, days, once, on: true,
+    });
+    cfg.next_command_id = id.checked_add(1).unwrap_or(1);
+    cfg.command_draft = Default::default();
+    Ok(())
 }
 
 /// A model row's chips: one marked at most (the chosen model), none for the CLI's default.
@@ -467,7 +512,7 @@ macro_rules! tab_hotkey {
 }
 
 static PREFS: &[Pref] = &[
-    switch!("liquid_glass", Look, "colors", liquid_glass, always),
+    switch!("liquid_glass", Look, "colors", liquid_glass, |c| !c.neon),
     Pref { id: "icon_pack", tab: SettingsTab::Icons, card: "pack", kind: PrefKind::Choice(&["Windows", "Fluent", "Ionicons", "Lucide", "Tabler", "Phosphor", "Material", "Bootstrap", "Iconoir", "Heroicons", "choice.your_folder"]),
         get: |c| PrefValue::Index(crate::icons::IconPack::ALL.iter().position(|p|*p==c.icon_pack).unwrap_or(0)),
         set: |c,v| if let PrefValue::Index(i)=v { if let Some(p)=crate::icons::IconPack::ALL.get(i) {c.icon_pack=*p;} }, enabled: always, restart: false },
@@ -540,6 +585,16 @@ static PREFS: &[Pref] = &[
         get: |c| { let (r, g, b) = c.background_rgb; PrefValue::Rgb(r, g, b) },
         set: |c, v| if let PrefValue::Rgb(r, g, b) = v { c.background_rgb = (r, g, b) },
         enabled: always, restart: false },
+    switch!("neon", Look, "neon", neon, always),
+    Pref { id: "neon_palette", tab: SettingsTab::Look, card: "neon",
+        kind: PrefKind::Choice(&["neon.sunset", "neon.miami", "neon.synthwave", "neon.toxic", "neon.inferno", "neon.own"]),
+        get: |c| PrefValue::Index(c.neon_palette),
+        set: |c, v| if let PrefValue::Index(i) = v { c.neon_palette = i.min(crate::neon::OWN); },
+        enabled: always, restart: false },
+    switch!("neon_oled", Look, "neon", neon_oled, |c| c.neon),
+    switch!("neon_animated", Look, "neon", neon_animated, |c| c.neon),
+    slider!("neon_speed", Look, "neon", 0.0..100.0 step 1.0 "%", neon_speed / 1 as u32, |c| c.neon && c.neon_animated),
+    slider!("neon_strength", Look, "neon", 0.0..100.0 step 1.0 "%", neon_strength / 1 as u32, |c| c.neon),
     slider!("gap_px", Look, "size", 0.0..40.0 step 1.0 "px", gap_px / 1 as i32, always),
     switch!("ui.tooltips", Look, "interaction", ui.tooltips, always),
     switch!("ui.hover_highlight", Look, "interaction", ui.hover_highlight, always),
@@ -692,6 +747,11 @@ static PREFS: &[Pref] = &[
     switch!("ui.copy_codes", Notifications, "banners", ui.copy_codes, on_notifications),
     switch!("ui.lock_bubbles", Notifications, "banners", ui.lock_bubbles, on_notifications),
     switch!("ui.device_battery", Notifications, "banners", ui.device_battery, on_notifications),
+    switch!("ui.live_activities", Notifications, "banners", ui.live_activities, always),
+    switch!("ui.notice_charger", Notifications, "banners", ui.notice_charger, always),
+    switch!("ui.notice_low_battery", Notifications, "banners", ui.notice_low_battery, always),
+    switch!("ui.notice_quiet", Notifications, "banners", ui.notice_quiet, always),
+    switch!("ui.notice_desktop", Notifications, "banners", ui.notice_desktop, always),
     Pref { restart: true, ..switch!("notification_icons", Notifications, "list", notification_icons, on_notifications) },
     slider!("notifications_per_page", Notifications, "list",
         2.0..4.0 step 1.0 "", notifications_per_page / 1 as u32, on_notifications),
@@ -716,6 +776,29 @@ static PREFS: &[Pref] = &[
     slider!("timer_default_secs", Focus, "timer", 1.0..120.0 step 1.0 "min", timer_default_secs / 60 as u32, on_timer),
     switch!("ui.timer_on_line", Focus, "timer", ui.timer_on_line, on_timer),
     switch!("ui.timer_fill", Focus, "timer", ui.timer_fill, on_timer),
+    Pref { id: "scheduled_commands", tab: SettingsTab::Focus, card: "commands", kind: PrefKind::CommandList,
+        get: none, set: ignore, enabled: always, restart: false },
+    Pref { id: "command_draft.name", tab: SettingsTab::Focus, card: "commands", kind: PrefKind::Text { secret: false, placeholder: "" },
+        get: |c| PrefValue::Text(c.command_draft.name.clone()),
+        set: |c, v| if let PrefValue::Text(text) = v { c.command_draft.name = text; },
+        enabled: always, restart: false },
+    Pref { id: "command_draft.command", tab: SettingsTab::Focus, card: "commands", kind: PrefKind::Text { secret: false, placeholder: "cmd /c …" },
+        get: |c| PrefValue::Text(c.command_draft.command.clone()),
+        set: |c, v| if let PrefValue::Text(text) = v { c.command_draft.command = text; },
+        enabled: always, restart: false },
+    Pref { id: "command_draft.time", tab: SettingsTab::Focus, card: "commands", kind: PrefKind::Text { secret: false, placeholder: "07:30" },
+        get: |c| PrefValue::Text(c.command_draft.time.clone()),
+        set: |c, v| if let PrefValue::Text(text) = v { c.command_draft.time = text; },
+        enabled: always, restart: false },
+    Pref { id: "command_draft.days", tab: SettingsTab::Focus, card: "commands", kind: PrefKind::Choice(COMMAND_DAYS),
+        get: |c| PrefValue::Index(c.command_draft.days),
+        set: |c, v| if let PrefValue::Index(i) = v { c.command_draft.days = i.min(COMMAND_DAYS.len() - 1); },
+        enabled: always, restart: false },
+    Pref { id: "command_draft.chosen", tab: SettingsTab::Focus, card: "commands", kind: PrefKind::Chips,
+        get: |c| PrefValue::List(c.command_draft.chosen.clone()),
+        set: |c, v| if let PrefValue::List(days) = v { c.command_draft.chosen = days; },
+        enabled: |c| c.command_draft.days == 3, restart: false },
+    action!("action.add_command", Focus, "commands", AddCommand),
     // Bandeja
     module!("modules.tray", Tray, tray),
     Pref { id: "pinned_tray_apps", tab: SettingsTab::Tray, card: "pinned", kind: PrefKind::Chips,

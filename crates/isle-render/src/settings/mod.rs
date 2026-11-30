@@ -6,6 +6,7 @@ pub use layout::{CardBox, Hit, Layout, NavEntry, RowBox, action_label, chip_item
 pub use layout::DESC;
 pub use layout::{HEADER, NAV_NARROW, NAV_W};
 pub use layout::{closable, listed, ordered, strip_pref};
+pub(crate) use layout::{command_controls, COMMAND_ROW_H, SWITCH};
 
 use crate::window::MonitorPlace;
 use isle_core::prefs::{ActionId, SettingsTab};
@@ -32,6 +33,8 @@ pub struct SettingsView {
     pub info: Vec<(&'static str, String)>,
     /// A short message under the page title (an error, "Exportado").
     pub status: Option<String>,
+    /// A validation message under the scheduled command form's add row.
+    pub command_error: Option<&'static str>,
     /// The shortcut row waiting for keys ("Clique e pressione as teclas").
     pub recording: Option<&'static str>,
     /// Keys just recorded: the character they typed (Ctrl+H, Esc) is not also typed into the window.
@@ -63,6 +66,7 @@ impl Default for SettingsView {
             dynamic: Vec::new(),
             info: Vec::new(),
             status: None,
+            command_error: None,
             recording: None,
             just_recorded: false,
             caret: true,
@@ -120,4 +124,6 @@ pub enum SettingsAction {
     /// A shortcut row: wait for its keys (again: stop waiting), or set it to none.
     Record(&'static str),
     ClearShortcut(&'static str),
+    CommandToggle(usize),
+    CommandRemove(usize),
 }

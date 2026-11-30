@@ -291,7 +291,10 @@ impl PillRenderer {
         cfg: &IsleConfig,
     ) -> &PillFrameBuffer {
         self.icon_cache.prepare(cfg);
-        self.glass_active = cfg.liquid_glass && state.mode != PillMode::Minimized;
+        self.glass_active = cfg.glass_on() && state.mode != PillMode::Minimized;
+        let neon = cfg.neon.then(|| {
+            neon_palette().unwrap_or_else(|| isle_core::neon::palette(cfg.neon_palette, cfg.accent_rgb))
+        });
         self.tray_images.retain(|key,_| state.tray.iter().any(|i| &i.key == key));
         for item in &state.tray {
             if self.tray_images.get(&item.key).is_none_or(|(png,_)| png != &item.png) {
@@ -393,27 +396,36 @@ impl PillRenderer {
         }
 
         // 2. Body (#1C1C1E from the Windhawk backup by default) and a faint edge.
-        let (br, bg, bb) = cfg.background_rgb;
-        let alpha = match state.appearance {
-            AppearanceMode::Black => 252,
-            AppearanceMode::Glass { opacity } => (opacity.clamp(0.2, 0.95) * 255.0) as u8,
+        let (br, bg, bb) = if cfg.neon && cfg.neon_oled { (0, 0, 0) } else { cfg.background_rgb };
+        let alpha = match (cfg.neon, state.appearance) {
+            (true, _) => 255,
+            (false, AppearanceMode::Black) => 252,
+            (false, AppearanceMode::Glass { opacity }) => (opacity.clamp(0.2, 0.95) * 255.0) as u8,
         };
         // Filled under the layer as it is composited (finish_in): the same as tiny-skia's gradient fill
         // under the content, without its pass over the panel's ~0.6 M pixels at 150% (~5 ms a frame).
         self.body = Some(if self.glass_active {
             Body { from: [8, 10, 13, 56], to: [8, 10, 13, 56], line: (0., 0., 0., 0.) }
-        } else if state.mode == PillMode::Minimized {
+        } else if cfg.neon || state.mode == PillMode::Minimized {
             Body { from: [br, bg, bb, alpha], to: [br, bg, bb, alpha], line: (0., 0., 0., 0.) }
         } else {
             Body { from: [br.saturating_add(7), bg.saturating_add(9), bb.saturating_add(13), alpha], to: [br, bg, bb, alpha],
                 line: (x * s, y * s, w * s, h * s) }
         });
-        if self.glass_active { self.glass_light(&pill_path,x,y,w,h,r,notch,shoulder); }
-        let mut edge = Paint::default();
-        edge.anti_alias = true;
-        edge.set_color(Color::from_rgba8(255, 255, 255, 24));
-        let edge_stroke = Stroke { width: 1.0 * s, ..Default::default() };
-        if !self.glass_active { self.layer.stroke_path(outline.as_ref().unwrap_or(&pill_path), &edge, &edge_stroke, Transform::identity(), None); }
+        let edge_path = outline.as_ref().unwrap_or(&pill_path);
+        if let Some(palette) = neon {
+            let phase = (cfg.neon_animated && crate::window::animations_enabled()
+                && matches!(state.mode, PillMode::CompactBar | PillMode::Minimized | PillMode::AlertBanner { .. }))
+                .then(|| isle_core::neon::neon_phase(state.now_ms, cfg.neon_speed));
+            self.draw_neon_edge(edge_path, x * s, w * s, palette, cfg.neon_strength, phase);
+        } else if self.glass_active {
+            self.glass_light(&pill_path,x,y,w,h,r,notch,shoulder);
+        } else {
+            let mut edge = Paint { anti_alias: true, ..Default::default() };
+            edge.set_color(Color::from_rgba8(255, 255, 255, 24));
+            let edge_stroke = Stroke { width: 1.0 * s, ..Default::default() };
+            self.layer.stroke_path(edge_path, &edge, &edge_stroke, Transform::identity(), None);
+        }
 
         // 3. What the mode shows, laid out for the size the spring is heading to; the pill reveals it
         //    as it grows, so nothing jumps around mid-animation.
@@ -433,6 +445,13 @@ impl PillRenderer {
             PillMode::AlertBanner { title, subtitle } if state.bubble => {
                 let text = format!("{title} · {subtitle}");
                 self.centered_label(&text, lx + lw * 0.5, centered_top(y, lh, 12.), 12., Weight::Semibold, white());
+            }
+            PillMode::AlertBanner { title, subtitle } if state.activity.is_some() => {
+                let k = state.ui.banner_scale();
+                let screen = self.scale;
+                self.scale *= k;
+                self.draw_activity(lx / k, y / k, lw / k, lh / k, title, subtitle, state.activity.unwrap());
+                self.scale = screen;
             }
             PillMode::AlertBanner { title, subtitle } => {
                 // Port of BannerScale (mac-island 3.1.1): the contents grow with the banner's size,
@@ -478,6 +497,31 @@ impl PillRenderer {
         // 4. Content stays inside the pill, also while the spring is still growing it.
         self.clip.fill_path(&pill_path, FillRule::Winding, true, Transform::identity());
         self.finish_in(area)
+    }
+
+    fn draw_neon_edge(&mut self, path: &tiny_skia::Path, x: f32, w: f32, palette: [(u8, u8, u8); 4], strength: u32, phase: Option<f32>) {
+        use tiny_skia::{GradientStop, LinearGradient, Point, SpreadMode};
+
+        let (r, g, b) = palette[1];
+        let pulse = phase.map_or(1.0, |p| 0.5 + 0.5 * (std::f32::consts::TAU * p * 3.0).sin());
+        let alpha = (60.0 + strength.min(100) as f32 * pulse).round() as u8;
+        let mut paint = Paint { anti_alias: true, ..Paint::default() };
+        paint.set_color(Color::from_rgba8(r, g, b, alpha));
+        let glow = Stroke { width: 4.0 * self.scale, ..Default::default() };
+        self.pixmap.stroke_path(path, &paint, &glow, Transform::identity(), None);
+
+        let stops = [0.0, 0.5, 1.0].into_iter().zip(palette).map(|(position, (r, g, b))| {
+            GradientStop::new(position, Color::from_rgba8(r, g, b, 255))
+        }).collect();
+        let x = x + w * phase.unwrap_or(0.0);
+        let spread = if phase.is_some() { SpreadMode::Repeat } else { SpreadMode::Pad };
+        if let Some(shader) = LinearGradient::new(
+            Point::from_xy(x, 0.0), Point::from_xy(x + w, 0.0), stops, spread, Transform::identity(),
+        ) {
+            paint.shader = shader;
+            let edge = Stroke { width: 1.5 * self.scale, ..Default::default() };
+            self.layer.stroke_path(path, &paint, &edge, Transform::identity(), None);
+        }
     }
 
     /// In `area` only (device px): `layer`, clipped to the pill, over `pixmap`, as the premultiplied
@@ -670,7 +714,7 @@ impl PillRenderer {
                     self.draw_compact_weather(sx + sw - 6.0, y, h, state);
                 }
                 BarItem::Notifications => {
-                    self.ui_icon(Icon::Bell, sx + 9.0, y + h / 2.0, 15.0, white());
+                    self.ui_icon(Icon::Bell, sx + 9.0, y + h / 2.0, 15.0, icon());
                     let count = state.notifications.unread_count().min(99).to_string();
                     self.label(&count, sx + 20.0, centered_top(y, h, 12.0), 12.0, Weight::Semibold, accent());
                 }
@@ -679,7 +723,7 @@ impl PillRenderer {
                     self.bar_text(&t, sx, sw, y, h, false, state);
                 }
                 BarItem::Tray => {}
-                BarItem::Power => self.ui_icon(Icon::Power, sx + sw / 2., y + h / 2., 15., white()),
+                BarItem::Power => self.ui_icon(Icon::Power, sx + sw / 2., y + h / 2., 15., icon()),
                 BarItem::Stats => {
                     let t = state.stats_text.clone();
                     self.bar_text(&t, sx, sw, y, h, false, state);
@@ -696,7 +740,7 @@ impl PillRenderer {
                     self.draw_tray_icon(&state.tray[i],hb.x+3.0,hb.y+3.0,18.0)
                 }
                 UiAction::ToggleTray => {
-                    self.ui_icon(Icon::Tray, hb.x + hb.w / 2., hb.y + hb.h / 2., 15., muted()); }
+                    self.ui_icon(Icon::Tray, hb.x + hb.w / 2., hb.y + hb.h / 2., 15., neon_icon().unwrap_or_else(muted)); }
                 UiAction::Media(key) => {
                     let icon = match key {
                         MediaKey::Previous => Icon::Prev,
@@ -706,7 +750,7 @@ impl PillRenderer {
                         MediaKey::Shuffle => Icon::Shuffle,
                         MediaKey::Repeat => Icon::Repeat,
                     };
-                    self.ui_icon(icon, hb.x + hb.w * 0.5, hb.y + hb.h * 0.5, 13., white());
+                    self.ui_icon(icon, hb.x + hb.w * 0.5, hb.y + hb.h * 0.5, 13., crate::theme::icon());
                 }
                 _ => {}
             }
@@ -814,6 +858,62 @@ impl PillRenderer {
         self.label(&title, x + 56., y + 12., TITLE, Weight::Semibold, white());
         let subtitle = self.text.ellipsize(subtitle, max, SMALL, Weight::Regular);
         self.label(&subtitle, x + 56., y + 33., SMALL, Weight::Regular, muted());
+    }
+
+    fn draw_activity(&mut self, x: f32, y: f32, w: f32, h: f32, title: &str, subtitle: &str, activity: isle_core::state::Activity) {
+        use isle_core::state::ActivityKind::*;
+        let rgb = |r, g, b| Color::from_rgba8(r, g, b, 255);
+        let (icon, color) = match activity.kind {
+            Charger => (Icon::Power, rgb(0x34, 0xC7, 0x59)),
+            LowBattery => (Icon::Battery, rgb(0xFF, 0x3B, 0x30)),
+            DoNotDisturb => (Icon::Moon, rgb(0x5E, 0x5C, 0xE6)),
+            Desktop => (Icon::Desktop, rgb(0x64, 0xD2, 0xFF)),
+            Volume => (if activity.percent.is_some() { Icon::Volume } else { Icon::VolumeOff }, accent()),
+            CapsLock | NumLock | Keyboard => (Icon::Keyboard, accent()),
+            Headset | HeadsetLow => (Icon::Headphones, accent()),
+            MouseLow => (Icon::Mouse, accent()),
+        };
+        let cy = y + h / 2.0;
+        self.circle(x + 22.0, cy, 14.0, color);
+        self.ui_icon(icon, x + 22.0, cy, 16.0, white());
+
+        let (mut middle, right_w) = (title.to_owned(), if subtitle.is_empty() { 0.0 } else {
+            self.text.width(subtitle, SMALL, Weight::Medium).min(w * 0.35)
+        });
+        let right_w = if let Some(pct) = activity.percent {
+            let pct_text = format!("{pct}%");
+            let details = subtitle.strip_suffix(&format!("  ·  {pct_text}")).unwrap_or(subtitle);
+            if !details.is_empty() && details != pct_text {
+                middle.push_str(" · ");
+                middle.push_str(details);
+            }
+            let cx = x + w - 23.0;
+            let mut paint = Paint { anti_alias: true, ..Paint::default() };
+            let stroke = Stroke { width: 1.5, ..Stroke::default() };
+            let transform = Transform::from_scale(self.scale, self.scale);
+            if let Some(track) = PathBuilder::from_circle(cx, cy, 10.25) {
+                paint.set_color(Color::from_rgba8(255, 255, 255, 60));
+                self.layer.stroke_path(&track, &paint, &stroke, transform, None);
+            }
+            let mut arc = PathBuilder::new();
+            arc.move_to(cx, cy - 10.25);
+            for step in 1..=32 {
+                let angle = std::f32::consts::TAU * f32::from(pct.min(100)) * step as f32 / 3200.0;
+                arc.line_to(cx + 10.25 * angle.sin(), cy - 10.25 * angle.cos());
+            }
+            if let Some(arc) = arc.finish() {
+                paint.set_color(color);
+                self.layer.stroke_path(&arc, &paint, &stroke, transform, None);
+            }
+            self.centered_label(&pct.to_string(), cx, centered_top(y, h, 8.0), 8.0, Weight::Semibold, white());
+            34.0
+        } else {
+            if right_w > 0.0 {
+                self.notification_label(subtitle, x + w - 12.0 - right_w, centered_top(y, h, SMALL), right_w, SMALL, Weight::Medium, muted());
+            }
+            right_w
+        };
+        self.notification_label(&middle, x + 45.0, centered_top(y, h, TITLE), (w - 67.0 - right_w).max(0.0), TITLE, Weight::Semibold, white());
     }
 
     /// Who asks, what it would run (two lines at most), and Permitir / Sempre / Negar.
