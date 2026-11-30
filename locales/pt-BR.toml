@@ -1323,11 +1323,6 @@ name = "Largura mínima da ilha fechada"
 desc = "Ela cresce com os itens da barra"
 words = "pílula entalhe largura"
 
-[pref.notch_items]
-name = "No entalhe"
-desc = "O que o entalhe fechado mostra; arraste para mudar a ordem"
-words = "entalhe notch itens relógio"
-
 [pref.power.sleep]
 name = "Suspender"
 words = "energia desligar dormir suspender"

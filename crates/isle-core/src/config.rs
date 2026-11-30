@@ -166,8 +166,9 @@ pub struct IsleConfig {
     /// The Downloads tab lists the newest finished files of the Downloads folder.
     pub download_recent: bool,
     pub settings_window: Option<WindowPlacement>,
-    /// What the closed notch shows (`PillStyle::Notch`), as `bar_items` does for the pill; the clock alone
-    /// at first, as isle's notch.
+    /// The notch's own list from before the pill and the notch shared `bar_items`: read once, as the
+    /// one list when the island was a notch (`sanitized`), then gone from the file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notch_items: Vec<BarItem>,
     /// The power button's actions and its confirmation (Mac Island & Dock's islandPower*).
     pub power: crate::power::PowerOptions,
@@ -588,7 +589,7 @@ impl Default for IsleConfig {
             download_details: true,
             download_recent: true,
             settings_window: None,
-            notch_items: vec![BarItem::Clock],
+            notch_items: Vec::new(),
             power: Default::default(),
             check_updates: true,
             start_with_windows: false,
@@ -681,10 +682,11 @@ impl IsleConfig {
         // The keyboard hook and the old registration read the list; the rest is registered apart.
         self.ui.minimize_hotkey = crate::shortcut::to_hotkey(self.ui.minimize_keys);
         self.ui.notices_hotkey = crate::shortcut::to_hotkey(self.ui.notices_keys);
-        let mut seen = std::collections::HashSet::new();
-        self.notch_items.retain(|i| seen.insert(*i));
-        if self.notch_items.is_empty() {
-            self.notch_items.push(BarItem::Clock);
+        // One list for the pill and the notch: a notch user's old notch list is what they see, so it wins.
+        let old = std::mem::take(&mut self.notch_items);
+        if self.ui.pill_style == PillStyle::Notch && !old.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            self.bar_items = old.into_iter().filter(|i| seen.insert(*i)).collect();
         }
         self
     }
@@ -762,7 +764,7 @@ impl IsleConfig {
 
     /// The closed island's items for its style.
     pub fn bar_shown(&self) -> Vec<BarItem> {
-        if self.ui.pill_style == PillStyle::Notch { self.notch_items.clone() } else { self.bar_items.clone() }
+        self.bar_items.clone()
     }
 }
 

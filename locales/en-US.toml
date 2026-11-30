@@ -1323,11 +1323,6 @@ name = "Minimum closed island width"
 desc = "It grows with the bar's items"
 words = "pill notch width"
 
-[pref.notch_items]
-name = "In the notch"
-desc = "What the closed notch shows; drag to reorder"
-words = "notch items clock"
-
 [pref.power.sleep]
 name = "Sleep"
 words = "power shut down sleep suspend"

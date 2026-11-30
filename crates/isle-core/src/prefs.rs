@@ -398,7 +398,6 @@ pub fn chip_choices(id: &str) -> &'static [(&'static str, &'static str)] {
     match id {
         "bar_items" => BAR_CHIPS,
         "control_tiles" => TILE_CHIPS,
-        "notch_items" => BAR_CHIPS,
         "modules.order" => TAB_CHIPS,
         "command_draft.chosen" => COMMAND_DAY_CHIPS,
         _ => &[],
@@ -878,13 +877,6 @@ static PREFS: &[Pref] = &[
         enabled: always, restart: false },
     slider!("ui.pill_width", Look, "size",
         160.0..560.0 step 10.0 "px", ui.pill_width / 1 as u32, always),
-    Pref { id: "notch_items", tab: SettingsTab::Bar, card: "items", kind: PrefKind::Chips,
-        get: |c| PrefValue::List(c.notch_items.iter().map(|i| bar_key(*i).to_string()).collect()),
-        set: |c, v| if let PrefValue::List(keys) = v {
-            let items: Vec<_> = keys.iter().filter_map(|k| bar_from_key(k)).collect();
-            if !items.is_empty() { c.notch_items = items }
-        },
-        enabled: |c| c.ui.pill_style == crate::config::PillStyle::Notch, restart: false },
     // Botão de desligar (Mac Island & Dock's islandPower*; PowerActionOn, PowerAsks).
     switch!("power.sleep", Control, "power_button", power.sleep, always),
     switch!("power.hibernate", Control, "power_button", power.hibernate, always),

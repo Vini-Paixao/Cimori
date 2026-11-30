@@ -6,36 +6,39 @@ use isle_core::prefs::{self, PrefValue};
 fn a_settings_file_from_before_the_notch_keeps_the_pill() {
     let cfg = IsleConfig::load_lenient(r#"{"gap_px": 9, "bar_items": ["Weather"]}"#);
     assert_eq!(cfg.ui.pill_style, PillStyle::Island);
-    assert_eq!(cfg.notch_items, vec![BarItem::Clock]);
     assert_eq!(cfg.top_gap(), 9.0);
     assert_eq!(cfg.bar_shown(), vec![BarItem::Weather]);
 }
 
 #[test]
-fn the_notch_hangs_from_the_top_and_shows_its_own_items() {
+fn the_pill_and_the_notch_share_one_list() {
     let mut cfg = IsleConfig::default();
+    (prefs::by_id("bar_items").unwrap().set)(&mut cfg, PrefValue::List(vec!["weather".into(), "clock".into()]));
     (prefs::by_id("ui.pill_style").unwrap().set)(&mut cfg, PrefValue::Index(1));
     assert_eq!(cfg.ui.pill_style, PillStyle::Notch);
     assert_eq!(cfg.top_gap(), 0.0);
-    assert_eq!(cfg.bar_shown(), vec![BarItem::Clock]);
-    let row = prefs::by_id("notch_items").unwrap();
-    assert!((row.enabled)(&cfg));
-    (row.set)(&mut cfg, PrefValue::List(vec!["weather".into(), "clock".into()]));
     assert_eq!(cfg.bar_shown(), vec![BarItem::Weather, BarItem::Clock]);
-    assert!(!(row.enabled)(&IsleConfig::default()), "only for the notch");
+    assert!(prefs::by_id("notch_items").is_none(), "no second list in Settings");
 }
 
 #[test]
-fn notch_items_and_width_are_kept_in_range() {
+fn the_notchs_old_list_becomes_the_one_list() {
+    let json = r#"{"bar_items": ["Clock", "Media"], "notch_items": ["Weather", "Clock", "Stats"], "ui": {"pill_style": "Notch"}}"#;
+    let cfg = IsleConfig::load_lenient(json).sanitized();
+    assert_eq!(cfg.bar_items, vec![BarItem::Weather, BarItem::Clock, BarItem::Stats]);
+    // Saved again and read back, the pill's list stays (the old one is gone).
+    let again = IsleConfig::load_lenient(&serde_json::to_string(&cfg).unwrap()).sanitized();
+    assert_eq!(again.bar_items, vec![BarItem::Weather, BarItem::Clock, BarItem::Stats]);
+    // A pill (Island) user keeps their pill's list.
+    let island = IsleConfig::load_lenient(r#"{"bar_items": ["Clock", "Media"], "notch_items": ["Weather"]}"#).sanitized();
+    assert_eq!(island.bar_items, vec![BarItem::Clock, BarItem::Media]);
+}
+
+#[test]
+fn the_width_is_kept_in_range() {
     let mut cfg = IsleConfig::default();
-    cfg.notch_items = vec![BarItem::Clock, BarItem::Clock];
     cfg.ui.pill_width = 5;
-    let cfg = cfg.sanitized();
-    assert_eq!(cfg.notch_items, vec![BarItem::Clock]);
-    assert_eq!(cfg.ui.pill_width, IsleConfig::default().ui.pill_width);
-    let mut empty = IsleConfig::default();
-    empty.notch_items.clear();
-    assert_eq!(empty.sanitized().notch_items, vec![BarItem::Clock]);
+    assert_eq!(cfg.sanitized().ui.pill_width, IsleConfig::default().ui.pill_width);
 }
 
 #[test]

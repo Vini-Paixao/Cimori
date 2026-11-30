@@ -310,13 +310,13 @@ pub fn layout(view: &SettingsView, cfg: &IsleConfig, text: &Text, w: f32, h: f32
     let step = view.welcome_step.min(prefs::WELCOME.len() - 1);
     let welcome = !searching && view.tab == SettingsTab::Welcome;
     let found: Vec<&'static Pref> = if searching {
-        prefs::search(&view.search).into_iter().filter(|p| !matches!(p.id, "bar_items" | "notch_items") || p.id == strip_pref(cfg)).collect()
+        prefs::search(&view.search).into_iter().filter(|p| p.id != "bar_items" || p.id == strip_pref(cfg)).collect()
     } else if welcome {
         prefs::WELCOME[step].1.iter().filter_map(|id| prefs::by_id(id)).filter(|p| p.id != "welcome.back" || step > 0).collect()
     } else {
         // A newer version's rows only once one was found; "Baixar e instalar" only with its installer.
         // The bar's items are edited in the preview; the other style's list is not shown at all.
-        prefs::all().iter().filter(|p| p.tab == view.tab && !matches!(p.id, "bar_items" | "notch_items")
+        prefs::all().iter().filter(|p| p.tab == view.tab && p.id != "bar_items"
             && (p.id != "action.download_update" || view.update.is_some())
             && (p.id != "action.install_update" || view.update_installable)).collect()
     };
@@ -362,9 +362,9 @@ pub fn layout(view: &SettingsView, cfg: &IsleConfig, text: &Text, w: f32, h: f32
     Layout { w, h, narrow, nav_w, nav_max_scroll, nav, nav_entries, search, cards, rows, hits, content_h, preview }
 }
 
-/// The chips under the Bar tab's preview: the notch's items when the island is a notch.
-pub fn strip_pref(cfg: &IsleConfig) -> &'static str {
-    if cfg.ui.pill_style == isle_core::config::PillStyle::Notch { "notch_items" } else { "bar_items" }
+/// The chips under the Bar tab's preview: one list, for the pill and the notch alike.
+pub fn strip_pref(_cfg: &IsleConfig) -> &'static str {
+    "bar_items"
 }
 
 /// Keeps a hit only when it is whole inside the scrolled area.
