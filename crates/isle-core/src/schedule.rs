@@ -40,3 +40,24 @@ pub fn due(cmds: &[ScheduledCommand], minute_key: i64, last: i64) -> Vec<usize> 
         .map(|(i, _)| i)
         .collect()
 }
+
+/// A command line as the settings list shows it, hiding nothing: a line break reads "⏎", any other
+/// control character "·", and a run of spaces or tabs one space, so a command imported from someone's
+/// backup can't push what it really runs out of sight.
+pub fn shown_command(command: &str) -> String {
+    let mut out = String::with_capacity(command.len());
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' | '\n' => {
+                while chars.peek().is_some_and(|n| matches!(n, '\r' | '\n')) { chars.next(); }
+                if !out.ends_with(' ') { out.push(' '); }
+                out.push_str("⏎ ");
+            }
+            ' ' | '\t' => if !out.ends_with(' ') { out.push(' ') },
+            c if c.is_control() => out.push('·'),
+            c => out.push(c),
+        }
+    }
+    out.trim().to_string()
+}

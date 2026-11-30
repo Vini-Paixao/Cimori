@@ -485,7 +485,22 @@ impl PillRenderer {
             let shown = self.text.ellipsize(&label, room, 12.0, Weight::Regular);
             self.label(&shown, row.x, cy - half + 3.0, 12.0, Weight::Regular, white());
             // What it runs, under it: a command that came in a backup is read before it's turned on.
-            let line = self.text.ellipsize(&command.command, room, 11.0, Weight::Regular);
+            // (Cut in the middle, so its end, often what it really does, always shows.)
+            let full = isle_core::schedule::shown_command(&command.command);
+            let line = if self.text.width(&full, 11.0, Weight::Regular) <= room {
+                full
+            } else {
+                let chars: Vec<char> = full.chars().collect();
+                let mut tail = 0;
+                while tail < chars.len() {
+                    let end: String = chars[chars.len() - tail - 1..].iter().collect();
+                    if self.text.width(&end, 11.0, Weight::Regular) > room * 0.5 { break; }
+                    tail += 1;
+                }
+                let end: String = chars[chars.len() - tail..].iter().collect();
+                let head = self.text.ellipsize(&full, room - self.text.width(&end, 11.0, Weight::Regular), 11.0, Weight::Regular);
+                head + &end
+            };
             self.label(&line, row.x, cy - half + 19.0, 11.0, Weight::Regular, muted());
             self.settings_switch(switch_x, cy - settings::SWITCH.1 / 2.0, command.on);
             self.ui_icon(Icon::Close, remove_x + 12.0, cy, 10.0, muted());

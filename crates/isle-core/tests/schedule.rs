@@ -37,3 +37,10 @@ fn times() {
     assert_eq!(parse_time("24:00"), None);
     assert_eq!(parse_time("ab"), None);
 }
+
+#[test]
+fn shown_command_hides_nothing() {
+    assert_eq!(shown_command("calc  \t\t   & del x"), "calc & del x");
+    assert_eq!(shown_command("echo ok\r\ndel x"), "echo ok ⏎ del x");
+    assert_eq!(shown_command("a\u{0}b\u{1b}c"), "a·b·c");
+}
