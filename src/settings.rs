@@ -768,6 +768,11 @@ impl IsleApp {
         let reminders = backup.get("reminders").cloned().map(serde_json::from_value).transpose()?;
         let old = self.config.clone();
         self.config = IsleConfig { settings_window: old.settings_window.clone(), ..IsleConfig::load_lenient(&settings.to_string()) };
+        // A backup may come from someone else: its scheduled commands come in off, for the user to read
+        // in Foco and turn on, never running by themselves on the next minute.
+        for command in &mut self.config.scheduled_commands {
+            command.on = false;
+        }
         self.apply_config(&old, true);
         if let Some(reminders) = reminders {
             self.reminders = reminders;

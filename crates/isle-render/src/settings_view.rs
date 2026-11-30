@@ -481,8 +481,12 @@ impl PillRenderer {
                     .map(|(_, (_, label))| tr(label)).collect::<Vec<_>>().join(", "),
             };
             let label = format!("{} · {:02}:{:02} · {days}", command.name, command.minute / 60, command.minute % 60);
-            let shown = self.text.ellipsize(&label, switch_x - row.x - 8.0, 12.0, Weight::Regular);
-            self.label(&shown, row.x, centered_top(cy - half, half * 2.0, 12.0), 12.0, Weight::Regular, white());
+            let room = switch_x - row.x - 8.0;
+            let shown = self.text.ellipsize(&label, room, 12.0, Weight::Regular);
+            self.label(&shown, row.x, cy - half + 3.0, 12.0, Weight::Regular, white());
+            // What it runs, under it: a command that came in a backup is read before it's turned on.
+            let line = self.text.ellipsize(&command.command, room, 11.0, Weight::Regular);
+            self.label(&line, row.x, cy - half + 19.0, 11.0, Weight::Regular, muted());
             self.settings_switch(switch_x, cy - settings::SWITCH.1 / 2.0, command.on);
             self.ui_icon(Icon::Close, remove_x + 12.0, cy, 10.0, muted());
         }

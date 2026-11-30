@@ -4340,4 +4340,18 @@ mod pack4_tests {
         assert_eq!(app.state.stats_text, "CPU 7%  RAM 51%");
         assert_eq!(app.state.stats_widest, "CPU 100%  RAM 100%");
     }
+
+    #[test]
+    fn imported_scheduled_commands_start_off() {
+        // A backup may come from someone else: its commands wait for the user to turn them on.
+        let mut source = IsleConfig::default();
+        source.scheduled_commands = vec![isle_core::schedule::ScheduledCommand { id: 1, name: "x".into(),
+            command: "calc".into(), minute: 450, days: isle_core::schedule::EVERY_DAY, once: false, on: true }];
+        let path = std::env::temp_dir().join("cimori-import-commands.json");
+        std::fs::write(&path, serde_json::json!({ "cimori_backup": 1, "settings": source }).to_string()).unwrap();
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.import_backup(&path).unwrap();
+        assert_eq!(app.config.scheduled_commands.len(), 1);
+        assert!(!app.config.scheduled_commands[0].on);
+    }
 }
