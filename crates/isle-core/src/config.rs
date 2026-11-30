@@ -170,6 +170,9 @@ pub enum BarItem {
     Tray,
     /// The power button (Mac Island & Dock's IslandItem::Power).
     Power,
+    /// The PC's use: processor, video card and memory, and the processor's temperature when Windows
+    /// tells it (mac-island 3.2–3.4).
+    Stats,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

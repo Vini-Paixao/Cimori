@@ -314,6 +314,7 @@ const BAR_CHIPS: &[(&str, &str)] = &[
     ("timer", "bar.timer"),
     ("tray", "bar.tray"),
     ("power", "bar.power"),
+    ("stats", "bar.stats"),
 ];
 /// The panel's tabs, in `TabPage::NAV`'s order, by the names they show.
 const TAB_CHIPS: &[(&str, &str)] = &[
@@ -374,12 +375,13 @@ pub fn bar_key(i: BarItem) -> &'static str {
         BarItem::Timer => 6,
         BarItem::Tray => 7,
         BarItem::Power => 8,
+        BarItem::Stats => 9,
     }]
     .0
 }
 pub fn bar_from_key(k: &str) -> Option<BarItem> {
     use BarItem::*;
-    [Clock, Next, Date, Media, Weather, Notifications, Timer, Tray, Power].into_iter().find(|i| bar_key(*i) == k)
+    [Clock, Next, Date, Media, Weather, Notifications, Timer, Tray, Power, Stats].into_iter().find(|i| bar_key(*i) == k)
 }
 pub fn tile_key(t: ControlTile) -> &'static str {
     TILE_CHIPS[ControlTile::CATALOG.iter().position(|x| *x == t).unwrap_or(0)].0

@@ -247,6 +247,8 @@ pub struct IsleApp {
     /// The mice on Compx receivers last read, and whether they are read (`ui.device_battery`).
     wireless: Vec<isle_platform_win::wireless_battery::WirelessBattery>,
     wireless_on: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The PC's use is read while its item is on the pill.
+    stats_on: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The Bluetooth headsets last heard of (None until the first list: those were there before Cimori
     /// opened, not just connected), and their low-battery warnings (isle's DeviceBatteries).
     headsets: Option<Vec<audio_osd::Headset>>,
@@ -371,6 +373,7 @@ impl IsleApp {
     pub fn new(config: IsleConfig) -> Self {
         let config = config.sanitized();
         let device_battery = config.ui.device_battery;
+        let stats_shown = config.bar_shown().contains(&isle_core::config::BarItem::Stats);
         // The tests keep the texts they were written against (pt-BR), whatever this PC's language.
         if !cfg!(test) { isle_platform_win::locale::apply_language(&config.language); }
         SYSTEM_ZONE.store(config.timezone_system, std::sync::atomic::Ordering::Relaxed);
@@ -439,6 +442,7 @@ impl IsleApp {
             headsets: None,
             wireless: Vec::new(),
             wireless_on: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(device_battery)),
+            stats_on: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(stats_shown)),
             device_batteries: Default::default(),
             agenda_countdown: None,
             alerts: Default::default(),
@@ -696,6 +700,7 @@ impl IsleApp {
         }
         if old.icon_pack != c.icon_pack || old.icon_folder != c.icon_folder { self.start_icons(); }
         self.wireless_on.store(c.ui.device_battery, std::sync::atomic::Ordering::Relaxed);
+        self.stats_on.store(c.bar_shown().contains(&isle_core::config::BarItem::Stats), std::sync::atomic::Ordering::Relaxed);
         *self.custom_usage_files.lock().unwrap_or_else(|e| e.into_inner()) = c.ai_custom_files.clone().unwrap_or_default();
         if !c.ui.arrow_pins || !c.auto_hide { for island in &mut self.islands { island.pinned = false; } }
         isle_render::set_accent(c.accent_rgb);
@@ -1228,6 +1233,13 @@ impl IsleApp {
         self.refresh_devices();
     }
 
+    /// The PC's use read again: what the pill says and the width it keeps.
+    fn apply_stats(&mut self, stats: isle_core::stats::Stats) {
+        let fahrenheit = self.config.weather_fahrenheit;
+        self.state.stats_text = isle_core::stats::text(&stats, fahrenheit);
+        self.state.stats_widest = isle_core::stats::widest(&stats, fahrenheit);
+    }
+
     /// The control center's battery row: the mice, then the headsets that tell their level.
     fn refresh_devices(&mut self) {
         use isle_core::state::DeviceBattery;
@@ -1433,6 +1445,7 @@ impl IsleApp {
                 });
             }
             UiAction::Control(isle_core::state::ControlTile::Power) | UiAction::OpenPower => self.open_power(island),
+            UiAction::OpenTaskManager => { if !cfg!(test) { isle_platform_win::files::shell_open("taskmgr.exe"); } }
             UiAction::Power(_) | UiAction::PowerConfirm | UiAction::PowerCancel => self.power_action(island, action),
             UiAction::EditControls => {
                 self.state.control_editing = !self.state.control_editing;
@@ -2300,6 +2313,10 @@ impl IsleApp {
             let (tx, waker) = (tx.clone(), waker.clone());
             isle_platform_win::wireless_battery::spawn(self.wireless_on.clone(), move |mice| send(&tx, &waker, AppEvent::Wireless(mice)));
         }
+        {
+            let (tx, waker) = (tx.clone(), waker.clone());
+            isle_platform_win::stats::spawn(self.stats_on.clone(), move |stats| send(&tx, &waker, AppEvent::Stats(stats)));
+        }
         self.services = Some(Services { rt: rt.handle().clone(), tx: tx.clone(), waker: waker.clone() });
         self.start_icons();
         self.start_modules();
@@ -2353,6 +2370,7 @@ impl IsleApp {
                     AppEvent::Keyboard(event) => self.apply_keyboard(event),
                     AppEvent::Audio(AudioEvent::Headsets(now)) => self.apply_headsets(now),
                     AppEvent::Wireless(mice) => self.apply_wireless(mice),
+                    AppEvent::Stats(stats) => self.apply_stats(stats),
                     AppEvent::Notifications(NotificationEvent::Batch { items, initial, present, badged,
                     }) => {
                         self.apply_notifications(items,initial);
@@ -2483,6 +2501,7 @@ enum AppEvent {
     Audio(AudioEvent),
     Keyboard(isle_platform_win::keyboard_state::KeyboardEvent),
     Wireless(Vec<isle_platform_win::wireless_battery::WirelessBattery>),
+    Stats(isle_core::stats::Stats),
     Controls(ControlEvent),
     Media(Option<MediaStatus>),
     Lyrics(Lyrics),
@@ -3978,5 +3997,15 @@ mod pack4_tests {
         app.apply_keyboard(KeyboardEvent::CapsLock(true));
         assert!(matches!(app.islands[0].mode, PillMode::AlertBanner { .. }));
         assert!(!app.state.bubble);
+    }
+
+    #[test]
+    fn stats_reach_the_pill() {
+        use isle_core::stats::Stats;
+        let mut app = IsleApp::new(IsleConfig::default());
+        app.config.bar_items.push(isle_core::config::BarItem::Stats);
+        app.apply_stats(Stats { cpu: Some(7), ram: Some(51), ..Default::default() });
+        assert_eq!(app.state.stats_text, "CPU 7%  RAM 51%");
+        assert_eq!(app.state.stats_widest, "CPU 100%  RAM 100%");
     }
 }

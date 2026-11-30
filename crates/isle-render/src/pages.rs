@@ -83,6 +83,8 @@ pub enum UiAction {
     Phase8(crate::phase8_view::Phase8Action),
     /// The power button (pill or control center), one of its menu's actions, and its confirmation.
     OpenPower,
+    /// The PC's use on the pill: Windows' Task Manager.
+    OpenTaskManager,
     Power(isle_core::power::PowerAction),
     PowerConfirm,
     PowerCancel,
@@ -327,6 +329,7 @@ pub fn compute_hitboxes(
                         BarItem::Notifications => UiAction::SwitchTab(isle_core::state::TabPage::Notifications),
                         BarItem::Timer => UiAction::SwitchTab(isle_core::state::TabPage::Timer),
                         BarItem::Power => UiAction::OpenPower,
+                        BarItem::Stats => UiAction::OpenTaskManager,
                         _ => continue,
                     };
                     boxes.push(HitBox { x, y, w: w - 4.0, h: 24.0, action });

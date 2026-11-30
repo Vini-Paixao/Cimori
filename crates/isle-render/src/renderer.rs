@@ -680,6 +680,10 @@ impl PillRenderer {
                 }
                 BarItem::Tray => {}
                 BarItem::Power => self.ui_icon(Icon::Power, sx + sw / 2., y + h / 2., 15., white()),
+                BarItem::Stats => {
+                    let t = state.stats_text.clone();
+                    self.bar_text(&t, sx, sw, y, h, false, state);
+                }
             }
         }
         self.draw_download_meter(x, y, w, state);

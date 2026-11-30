@@ -432,6 +432,11 @@ pub struct IslandState {
     /// The banner is a lock or keyboard bubble grown out of the minimized line (mac-island 3.4, #7520).
     #[serde(default)]
     pub bubble: bool,
+    /// The PC's use on the pill (`stats::text`) and the width it keeps (`stats::widest`).
+    #[serde(default)]
+    pub stats_text: String,
+    #[serde(default)]
+    pub stats_widest: String,
     /// Unix milliseconds at the last tick (each minute): what countdowns on the pill count from.
     pub now_ms: i64,
     pub clock_text: String,
@@ -553,6 +558,8 @@ impl Default for IslandState {
             mode: PillMode::CompactBar,
             dnd_active: false,
             bubble: false,
+            stats_text: String::new(),
+            stats_widest: String::new(),
             now_ms: 0,
             clock_text: "20:00".to_string(),
             date_text: String::new(),

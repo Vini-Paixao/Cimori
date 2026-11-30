@@ -668,6 +668,7 @@ fn bar_entries(text: &crate::text::Text, s: &IslandState) -> Vec<(isle_core::con
             BarItem::Timer => s.timer_text.as_deref().filter(|_| s.modules.timer).map(|t| (text.width(&zeros(t), 12.0, Weight::Medium), false)),
             BarItem::Tray => s.modules.tray.then_some((26.0 * (isle_core::tray::inline_indices(&s.tray).len() + 1) as f32, false)),
             BarItem::Power => Some((crate::pages::POWER_W, false)),
+            BarItem::Stats => (!s.stats_text.is_empty()).then(|| (text.width(&s.stats_widest, 12.0, Weight::Medium), false)),
         }
     };
     // The song only where Música is in the list, or once at the end with "Sempre mostrar a música".

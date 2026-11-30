@@ -26,6 +26,7 @@ notifications = "Notifications"
 timer = "Timer"
 tray = "Tray"
 power = "Power"
+stats = "PC usage"
 
 [tile]
 wifi = "Wi-Fi"

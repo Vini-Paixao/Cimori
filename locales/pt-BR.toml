@@ -26,6 +26,7 @@ notifications = "Avisos"
 timer = "Timer"
 tray = "Bandeja"
 power = "Desligar"
+stats = "Uso do PC"
 
 [tile]
 wifi = "Wi-Fi"
