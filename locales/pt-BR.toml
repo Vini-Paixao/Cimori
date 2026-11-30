@@ -1629,6 +1629,12 @@ deny = "Negar"
 [devices]
 mouse = "Mouse"
 
+[notice]
+charging = "Carregando"
+low_battery = "Bateria fraca"
+quiet = "Não Perturbe"
+desktop_n = "Área de trabalho {n}"
+
 [headset]
 connected = "Conectado"
 low = "Bateria fraca · {pct}%"

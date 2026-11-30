@@ -334,6 +334,18 @@ impl ControlTile {
     }
 }
 
+/// A system notice's kind in the live activities' wide layout (mac-island 3.2's NoticeKind, #7134):
+/// its icon and the color of the circle it sits in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActivityKind { Volume, CapsLock, NumLock, Keyboard, Headset, HeadsetLow, MouseLow, Charger, LowBattery, DoNotDisturb, Desktop }
+
+/// A system notice shown as a live activity: its kind and the level it tells, if any (a ring at the right).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Activity {
+    pub kind: ActivityKind,
+    pub percent: Option<u8>,
+}
+
 /// What a wireless device is, for its icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DeviceKind { Mouse, Headset }
@@ -437,6 +449,9 @@ pub struct IslandState {
     pub stats_text: String,
     #[serde(default)]
     pub stats_widest: String,
+    /// The banner is a system notice in the live activities' wide layout (`ui.live_activities`).
+    #[serde(default)]
+    pub activity: Option<Activity>,
     /// Unix milliseconds at the last tick (each minute): what countdowns on the pill count from.
     pub now_ms: i64,
     pub clock_text: String,
@@ -560,6 +575,7 @@ impl Default for IslandState {
             bubble: false,
             stats_text: String::new(),
             stats_widest: String::new(),
+            activity: None,
             now_ms: 0,
             clock_text: "20:00".to_string(),
             date_text: String::new(),

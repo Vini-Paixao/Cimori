@@ -23,6 +23,7 @@ pub mod config;
 pub mod agenda;
 pub mod spring;
 pub mod stats;
+pub mod system_notices;
 pub mod state;
 pub mod notifications;
 pub mod one_time_code;

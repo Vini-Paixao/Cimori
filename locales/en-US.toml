@@ -1629,6 +1629,12 @@ deny = "Deny"
 [devices]
 mouse = "Mouse"
 
+[notice]
+charging = "Charging"
+low_battery = "Low battery"
+quiet = "Do not disturb"
+desktop_n = "Desktop {n}"
+
 [headset]
 connected = "Connected"
 low = "Low battery · {pct}%"
