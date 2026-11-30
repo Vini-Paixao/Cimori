@@ -39,6 +39,35 @@ fn neon_edge_takes_the_palette() {
 }
 
 #[test]
+fn neon_glows_around_the_pill() {
+    use isle_core::{spring::PillGeometry, state::IslandState};
+    use isle_render::renderer::PillRenderer;
+
+    let mut cfg = IsleConfig::default();
+    cfg.neon_palette = 4; // Inferno: red, orange, yellow
+    let mut geom = PillGeometry::default();
+    geom.morph_to(220.0, 34.0, 17.0);
+    (geom.width.value, geom.height.value, geom.corner_radius.value) = (220.0, 34.0, 17.0);
+    let state = IslandState::default();
+    let mut renderer = PillRenderer::new(720, 520);
+    let top = cfg.top_gap();
+    let below = |fb: &isle_render::renderer::PillFrameBuffer, gap: f32| {
+        let y = (top + 34.0 + gap) as u32;
+        let i = ((y * fb.width + fb.width / 2) * 4) as usize;
+        <[u8; 4]>::try_from(&fb.bgra_premultiplied[i..i + 4]).unwrap()
+    };
+    let [b, _, r, _] = below(renderer.render(&geom, &state, &cfg), 6.0);
+    assert!(r <= 2 && b <= 2, "no Neon: only the gray shadow: {r} {b}");
+    cfg.neon = true;
+    let fb = renderer.render(&geom, &state, &cfg);
+    let [b, _, r, a] = below(fb, 6.0);
+    assert!(r > 12 && r > b * 2, "a red glow 6px out: red {r}, blue {b}");
+    assert!(a < 160, "soft, not a solid band: alpha {a}");
+    let [_, _, far, _] = below(fb, 16.0);
+    assert!(far < r, "fading outward: {far} after {r}");
+}
+
+#[test]
 fn old_configs_leave_glass_off_and_bright_backdrops_are_held_deeper() {
     let cfg: IsleConfig=serde_json::from_str("{}").unwrap();
     assert!(!cfg.liquid_glass);

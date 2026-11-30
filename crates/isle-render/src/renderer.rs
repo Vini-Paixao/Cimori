@@ -417,7 +417,9 @@ impl PillRenderer {
             let phase = (cfg.neon_animated && crate::window::animations_enabled()
                 && matches!(state.mode, PillMode::CompactBar | PillMode::Minimized | PillMode::AlertBanner { .. }))
                 .then(|| isle_core::neon::neon_phase(state.now_ms, cfg.neon_speed));
-            self.draw_neon_edge(edge_path, x * s, w * s, palette, cfg.neon_strength, phase);
+            // The minimized line is a lit tube itself: filled with the palette, a small glow around it.
+            let line = (state.mode == PillMode::Minimized).then_some(&pill_path);
+            self.draw_neon_edge(edge_path, line, x * s, w * s, palette, cfg.neon_strength, phase);
         } else if self.glass_active {
             self.glass_light(&pill_path,x,y,w,h,r,notch,shoulder);
         } else {
@@ -499,28 +501,58 @@ impl PillRenderer {
         self.finish_in(area)
     }
 
-    fn draw_neon_edge(&mut self, path: &tiny_skia::Path, x: f32, w: f32, palette: [(u8, u8, u8); 4], strength: u32, phase: Option<f32>) {
+    /// A lit neon tube along `path` (mac-island 3.4's Neon, islandViceFlow): a soft halo of the palette
+    /// fading outward under the body, then a crisp core with a bright center. `line`: the minimized line,
+    /// itself the tube (filled), with a smaller halo. `phase` (animated): the colors flow along the line
+    /// and the halo breathes a little.
+    fn draw_neon_edge(&mut self, path: &tiny_skia::Path, line: Option<&tiny_skia::Path>, x: f32, w: f32,
+        palette: [(u8, u8, u8); 4], strength: u32, phase: Option<f32>) {
         use tiny_skia::{GradientStop, LinearGradient, Point, SpreadMode};
 
-        let (r, g, b) = palette[1];
-        let pulse = phase.map_or(1.0, |p| 0.5 + 0.5 * (std::f32::consts::TAU * p * 3.0).sin());
-        let alpha = (60.0 + strength.min(100) as f32 * pulse).round() as u8;
-        let mut paint = Paint { anti_alias: true, ..Paint::default() };
-        paint.set_color(Color::from_rgba8(r, g, b, alpha));
-        let glow = Stroke { width: 4.0 * self.scale, ..Default::default() };
-        self.pixmap.stroke_path(path, &paint, &glow, Transform::identity(), None);
-
-        let stops = [0.0, 0.5, 1.0].into_iter().zip(palette).map(|(position, (r, g, b))| {
-            GradientStop::new(position, Color::from_rgba8(r, g, b, 255))
-        }).collect();
-        let x = x + w * phase.unwrap_or(0.0);
+        let s = self.scale;
+        // 50% is the usual; 0 half as bright, 100 half as bright again and a little wider.
+        let k = 0.5 + strength.min(100) as f32 / 100.0;
+        let breath = phase.map_or(1.0, |p| 0.88 + 0.12 * (std::f32::consts::TAU * p * 3.0).sin());
+        let from = x + w * phase.unwrap_or(0.0);
         let spread = if phase.is_some() { SpreadMode::Repeat } else { SpreadMode::Pad };
-        if let Some(shader) = LinearGradient::new(
-            Point::from_xy(x, 0.0), Point::from_xy(x + w, 0.0), stops, spread, Transform::identity(),
-        ) {
-            paint.shader = shader;
-            let edge = Stroke { width: 1.5 * self.scale, ..Default::default() };
-            self.layer.stroke_path(path, &paint, &edge, Transform::identity(), None);
+        // The palette around the loop (start, middle, end, start), so flowing it shows no seam.
+        let gradient = |alpha: f32, white: f32| {
+            let mix = |c: u8| (c as f32 + (255. - c as f32) * white).round() as u8;
+            let a = (alpha.clamp(0., 1.) * 255.).round() as u8;
+            let stops = [0.0, 1. / 3., 2. / 3., 1.0].into_iter().zip([palette[0], palette[1], palette[2], palette[0]])
+                .map(|(at, (r, g, b))| GradientStop::new(at, Color::from_rgba8(mix(r), mix(g), mix(b), a))).collect();
+            LinearGradient::new(Point::from_xy(from, 0.0), Point::from_xy(from + w, 0.0), stops, spread, Transform::identity())
+        };
+        let mut paint = Paint { anti_alias: true, ..Paint::default() };
+        // The halo, wide and faint to narrow and brighter; under the body, so only its outer half shows.
+        let halo: &[(f32, f32)] = if line.is_some() {
+            &[(12., 0.08), (7., 0.16), (4., 0.30)]
+        } else {
+            &[(22., 0.05), (15., 0.08), (10., 0.14), (6., 0.24), (3.5, 0.40)]
+        };
+        let wider = 0.75 + 0.25 * k;
+        for &(width, alpha) in halo {
+            if let Some(shader) = gradient(alpha * k * breath, 0.0) {
+                paint.shader = shader;
+                let stroke = Stroke { width: width * wider * s, ..Default::default() };
+                self.pixmap.stroke_path(path, &paint, &stroke, Transform::identity(), None);
+            }
+        }
+        if let Some(line) = line {
+            // The line itself lit, its middle whiter.
+            if let Some(shader) = gradient(1.0, 0.15) {
+                paint.shader = shader;
+                self.layer.fill_path(line, &paint, FillRule::Winding, Transform::identity(), None);
+            }
+            return;
+        }
+        // The tube: its colored glass, then the hot center.
+        for (width, white, alpha) in [(2.2, 0.0, 1.0), (0.9, 0.55, 0.9)] {
+            if let Some(shader) = gradient(alpha, white) {
+                paint.shader = shader;
+                let stroke = Stroke { width: width * s, ..Default::default() };
+                self.layer.stroke_path(path, &paint, &stroke, Transform::identity(), None);
+            }
         }
     }
 
