@@ -2928,9 +2928,13 @@ impl IsleApp {
                             loop {
                                 match isle_platform_win::weather::fetch_url_text(&url).await {
                                     Ok(text) => send(&tx, &waker, AppEvent::Calendar(url.clone(), text)),
-                                    // The address is secret: the log names only its site.
-                                    Err(err) => tracing::warn!("agenda {}: {}", url.split('/').nth(2).unwrap_or(""),
-                                        format!("{err:#}").replace(url.as_str(), "…")),
+                                    // The address is secret: the log names only its host (no
+                                    // user:password@), and fetch_url_text's errors carry no URL.
+                                    Err(err) => {
+                                        let host = url.split("://").nth(1).unwrap_or("").split(['/', '?', '#']).next().unwrap_or("");
+                                        let host = host.rsplit('@').next().unwrap_or("");
+                                        tracing::warn!("agenda {host}: {err:#}");
+                                    }
                                 }
                                 tokio::time::sleep(Duration::from_secs(15 * 60)).await;
                             }
