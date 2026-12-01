@@ -303,9 +303,10 @@ impl IsleApp {
         if !(p.enabled)(&self.config) {
             return;
         }
-        if id.starts_with("command_draft.") {
+        // A form's fields wait for its add button: nothing applies yet.
+        if id.starts_with("command_draft.") || id == "calendar_draft" {
             (p.set)(&mut self.config, value);
-            self.settings.view.command_error = None;
+            self.settings.view.add_error = None;
             self.settings.dirty = true;
             return;
         }
@@ -342,7 +343,7 @@ impl IsleApp {
     pub(super) fn settings_action(&mut self, action: SettingsAction) {
         if let SettingsAction::Edit(id) = &action {
             if let Some((editing, _)) = &self.settings.view.editing {
-                if editing.starts_with("command_draft.") {
+                if editing.starts_with("command_draft.") || *editing == "calendar_draft" {
                     if editing == id { return; }
                     self.commit_edit();
                 }
@@ -378,8 +379,8 @@ impl IsleApp {
             SettingsAction::Slide(id, value) => self.set_pref(id, PrefValue::Number(value), true),
             SettingsAction::Pick(id, (r, g, b)) => self.set_pref(id, PrefValue::Rgb(r, g, b), true),
             SettingsAction::Edit(id) => {
-                if id.starts_with("command_draft.") {
-                    v.command_error = None;
+                if id.starts_with("command_draft.") || id == "calendar_draft" {
+                    v.add_error = None;
                 }
                 let current = match prefs::by_id(id).map(|p| ((p.get)(&self.config), p.kind)) {
                     Some((_, PrefKind::CitySearch)) => String::new(),
@@ -428,6 +429,17 @@ impl IsleApp {
                     self.settings.dirty = true;
                 }
             }
+            SettingsAction::CalendarToggle(i) | SettingsAction::CalendarRemove(i) if i < self.config.calendars.len() => {
+                let old = self.config.clone();
+                if matches!(action, SettingsAction::CalendarToggle(_)) {
+                    self.config.calendars[i].on = !self.config.calendars[i].on;
+                } else {
+                    self.config.calendars.remove(i);
+                }
+                self.apply_config(&old, true);
+                self.settings.dirty = true;
+            }
+            SettingsAction::CalendarToggle(_) | SettingsAction::CalendarRemove(_) => {}
             SettingsAction::CommandRemove(i) => {
                 // ponytail: edit a command by removing it and adding the changed version.
                 if i < self.config.scheduled_commands.len() {
@@ -631,9 +643,18 @@ impl IsleApp {
         };
         match action {
             AddCommand => {
-                self.settings.view.command_error = prefs::add_command(&mut self.config).err();
-                if self.settings.view.command_error.is_none() {
+                self.settings.view.add_error = prefs::add_command(&mut self.config).err().map(|e| ("action.add_command", e));
+                if self.settings.view.add_error.is_none() {
                     self.save_config();
+                }
+                self.settings.dirty = true;
+            }
+            AddCalendar => {
+                let old = self.config.clone();
+                match prefs::add_calendar(&mut self.config) {
+                    // Applied, so the agenda service starts reading the new one now.
+                    Ok(()) => self.apply_config(&old, true),
+                    Err(e) => self.settings.view.add_error = Some(("action.add_calendar", e)),
                 }
                 self.settings.dirty = true;
             }
@@ -1176,19 +1197,25 @@ mod tests {
     }
 
     #[test]
-    fn clearing_the_calendar_address_drops_its_events() {
-        let mut cfg = IsleConfig::default();
-        cfg.calendar_ics_url = Some("https://example.com/a.ics".into());
-        let mut app = IsleApp::new(cfg);
+    fn agendas_are_added_named_by_their_feed_switched_off_and_removed() {
+        let mut app = IsleApp::new(IsleConfig::default());
         app.state.today = isle_core::agenda::days_from_civil(2026, 11, 10);
-        app.load_ics(concat!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Deploy\r\n", "DTSTART:20261110T220000Z\r\nEND:VEVENT\r\nEND:VCALENDAR"));
-        assert!(app.state.agenda.iter().any(|i| i.title == "Deploy"));
         app.open_settings();
-        app.settings_action(SettingsAction::Edit("calendar_ics_url"));
-        app.settings.view.editing = Some(("calendar_ics_url", String::new()));
-        app.settings_input(SettingsInput::Char('\r'));
-        assert_eq!(app.config.calendar_ics_url, None);
-        assert!(!app.state.agenda.iter().any(|i| i.title == "Deploy"));
+        app.settings_action(SettingsAction::Edit("calendar_draft"));
+        app.settings.view.editing = Some(("calendar_draft", "webcal://example.com/a.ics".into()));
+        app.settings_action(SettingsAction::Run(isle_core::prefs::ActionId::AddCalendar));
+        assert_eq!(app.config.calendars.len(), 1);
+        let url = app.config.calendars[0].url.clone();
+        assert_eq!(url, "https://example.com/a.ics");
+        app.load_ics(&url, concat!("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Trabalho\r\nBEGIN:VEVENT\r\nSUMMARY:Deploy\r\n", "DTSTART:20261110T220000Z\r\nEND:VEVENT\r\nEND:VCALENDAR"));
+        assert_eq!(app.config.calendars[0].name, "Trabalho", "o nome vem do próprio feed");
+        assert!(app.state.agenda.iter().any(|i| i.title == "Deploy"));
+        app.settings_action(SettingsAction::CalendarToggle(0));
+        assert!(!app.state.agenda.iter().any(|i| i.title == "Deploy"), "desligada, some");
+        app.settings_action(SettingsAction::CalendarRemove(0));
+        assert!(app.config.calendars.is_empty());
+        app.load_ics(&url, "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Tarde\r\nDTSTART:20261110T220000Z\r\nEND:VEVENT\r\nEND:VCALENDAR");
+        assert!(app.state.agenda.is_empty(), "uma leitura atrasada de uma agenda removida não volta");
     }
 
     #[test]

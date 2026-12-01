@@ -733,10 +733,20 @@ words = "microphone mute"
 [pref.modules.agenda]
 name = "Show the calendar"
 
-[pref.calendar_ics_url]
+[pref.calendars]
+name = "Calendars"
+desc = "Each in its own color. Turn one off to hide its events"
+words = "google outlook icloud ics calendar calendars colors"
+
+[pref.calendar_draft]
 name = "Calendar address (.ics)"
-desc = "The secret address from Google Calendar or Outlook"
-words = "google outlook ics calendar"
+desc = "Google Calendar: Settings → the calendar → Secret address in iCal format. Outlook: Shared calendars → Publish"
+words = "google outlook icloud ics webcal calendar secret link"
+
+[pref.action.add_calendar]
+name = "New calendar"
+desc = "Adds the calendar at the address above; its name comes from it"
+words = "add calendar"
 
 [pref.holidays]
 name = "Holidays"
@@ -1496,6 +1506,12 @@ empty_sub = "Your music shows up here once it starts."
 playing = "NOW PLAYING"
 paused = "PAUSED"
 
+[calendar]
+add = "Add"
+none = "No calendars yet: paste one's address below"
+bad_url = "Paste an address starting with https:// or webcal://"
+duplicate = "That calendar is already on the list"
+
 [agenda]
 upcoming = "Upcoming"
 today = "Today"
@@ -1678,6 +1694,11 @@ pause = "Pause"
 play = "Play"
 
 [control]
+connected = "Connected"
+no_internet = "No internet"
+disconnected = "Disconnected"
+ethernet = "Ethernet"
+network = "Network"
 settings = "Settings"
 on = "On"
 off = "Off"

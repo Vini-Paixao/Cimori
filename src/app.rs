@@ -225,9 +225,10 @@ pub struct IsleApp {
     started: Vec<&'static str>,
     tray_panel_open: bool,
     pub pomodoro: Pomodoro,
-    ics: Vec<IcsEvent>,
-    /// The calendar as fetched, and the offset its times were read with: read again when the zone changes.
-    ics_raw: (String, i64),
+    /// Each agenda's address, its text as fetched and its events: read again when the zone changes.
+    ics: Vec<(String, String, Vec<IcsEvent>)>,
+    /// The offset the agendas' times were read with.
+    ics_offset: i64,
     holidays: Vec<AgendaItem>,
     pending_reply: Option<oneshot::Sender<PermissionDecision>>,
     /// When the card on screen showed: a click this soon was meant for the card before it.
@@ -439,7 +440,7 @@ impl IsleApp {
             tray_panel_open: false,
             pomodoro,
             ics: Vec::new(),
-            ics_raw: (String::new(), 0),
+            ics_offset: local_offset(),
             holidays: Vec::new(),
             pending_reply: None,
             permission_shown: Instant::now(),
@@ -488,9 +489,20 @@ impl IsleApp {
         }
     }
 
-    pub fn load_ics(&mut self, raw: &str) {
-        self.ics_raw = (raw.to_owned(), local_offset());
-        self.ics = parse_ics(raw, self.ics_raw.1);
+    /// An agenda as fetched. One no longer in the settings (removed meanwhile) is let go; one
+    /// without a name takes its feed's.
+    pub fn load_ics(&mut self, url: &str, raw: &str) {
+        let Some(i) = self.config.calendars.iter().position(|c| c.url == url) else { return };
+        if self.config.calendars[i].name.is_empty() {
+            if let Some(name) = isle_core::agenda::calendar_name(raw) {
+                self.config.calendars[i].name = name;
+                self.save_config();
+                self.settings.dirty = true;
+            }
+        }
+        let events = parse_ics(raw, self.ics_offset);
+        self.ics.retain(|(u, ..)| u != url);
+        self.ics.push((url.to_owned(), raw.to_owned(), events));
         self.rebuild_agenda();
     }
 
@@ -507,7 +519,13 @@ impl IsleApp {
     fn rebuild_agenda(&mut self) {
         let today = self.state.today;
         let (from, to) = (today - 40, today + 400);
-        let mut items = expand(&self.ics, from, to);
+        // The agendas switched on, each event marked with its agenda's place (its color).
+        let mut items = Vec::new();
+        for (i, feed) in self.config.calendars.iter().enumerate().filter(|(_, f)| f.on) {
+            if let Some((_, _, events)) = self.ics.iter().find(|(u, ..)| *u == feed.url) {
+                items.extend(expand(events, from, to).into_iter().map(|item| AgendaItem { calendar: i, ..item }));
+            }
+        }
         items.extend(self.holidays.iter().filter(|h| self.config.holidays && (from..to).contains(&h.day)).cloned(),
         );
         items.sort_by_key(|i| (i.day, i.minute.map_or(-1, |m| m as i64), !i.holiday));
@@ -516,13 +534,21 @@ impl IsleApp {
 
     pub fn tick_runtime_domain(&mut self, now_unix: u64) {
         // Windows' time zone changed: the calendar's times are read again in the new one.
-        if !self.ics_raw.0.is_empty() && self.ics_raw.1 != local_offset() {
-            let raw = std::mem::take(&mut self.ics_raw.0);
-            self.load_ics(&raw);
+        let offset = local_offset();
+        if self.ics_offset != offset {
+            self.ics_offset = offset;
+            for (_, raw, events) in &mut self.ics { *events = parse_ics(raw, offset); }
+            self.rebuild_agenda();
         }
         let today = (now_unix as i64 + local_offset()).div_euclid(86_400);
         if today != self.state.today {
             if self.state.agenda_day == self.state.today { self.state.agenda_day = today; }
+            // A new day (not the first tick): the agenda is fetched again, so a calendar edited
+            // while the island ran (for days, or asleep) is synced at least once a day.
+            if self.state.today != 0 && self.started.contains(&"agenda") {
+                self.stop_service("agenda");
+                self.start_modules();
+            }
             self.state.today = today;
             self.rebuild_agenda();
         }
@@ -857,12 +883,13 @@ impl IsleApp {
                 service.send(TrayCommand::Pins(c.pinned_tray_apps.clone()));
             }
         }
-        let agenda_source = |c: &IsleConfig| (c.calendar_ics_url.clone(), c.holidays, c.holidays_country.clone(), c.timezone_system);
+        // The agendas' addresses and switches (not their names, learned as they are read).
+        let agenda_source = |c: &IsleConfig| (
+            c.calendars.iter().map(|f| (f.url.clone(), f.on)).collect::<Vec<_>>(),
+            c.holidays, c.holidays_country.clone(), c.timezone_system,
+        );
         if agenda_source(old) != agenda_source(&c) {
-            if c.calendar_ics_url != old.calendar_ics_url {
-                self.ics.clear();
-                self.ics_raw.0.clear();
-            }
+            self.ics.retain(|(u, ..)| c.calendars.iter().any(|f| f.on && f.url == *u));
             if c.holidays_country != old.holidays_country {
                 self.holidays.clear();
             }
@@ -2594,6 +2621,8 @@ impl IsleApp {
                     AppEvent::Controls(ControlEvent::Status(status)) => {
                         self.state.wifi_name = status.wifi_name;
                         self.state.wifi_connected = status.wifi_connected;
+                        self.state.wired_connected = status.wired_connected;
+                        self.state.internet = status.internet;
                         self.state.bluetooth_on = status.bluetooth_on;
                         self.state.night_light_on = status.night_light_on;
                     }
@@ -2604,8 +2633,8 @@ impl IsleApp {
                     AppEvent::Weather(Ok(weather)) => { self.state.weather = Some(weather); self.state.weather_error = None; }
                     AppEvent::Weather(Err(error)) => { tracing::warn!("clima: {error}"); self.state.weather_error = Some(error); }
                     AppEvent::Holidays(json) => self.load_holidays(&json),
-                    AppEvent::Calendar(raw) => {
-                        self.load_ics(&raw);
+                    AppEvent::Calendar(url, raw) => {
+                        self.load_ics(&url, &raw);
                         last_minute = None;
                     }
                     AppEvent::Failed(service) => return Err(anyhow::anyhow!("{service} parou")),
@@ -2725,7 +2754,8 @@ enum AppEvent {
     CustomUsage(Vec<isle_core::state::UsageProvider>),
     /// The forecast, or why it didn't come (the last one stays).
     Weather(Result<isle_core::weather::Weather, String>),
-    Calendar(String),
+    /// An agenda's address and its text.
+    Calendar(String, String),
     Holidays(String),
     Failed(&'static str),
     /// Places found by the settings' city search.
@@ -2893,13 +2923,20 @@ impl IsleApp {
                             }
                         }));
                     }
-                    if let Some(url) = self.config.calendar_ics_url.clone() {
-                        // Read again every 15 minutes, as the mod reads its agendas.
+                    for feed in self.config.calendars.iter().filter(|f| f.on) {
+                        // Each read again every 15 minutes, as the mod reads its agendas.
+                        let (url, tx, waker) = (feed.url.clone(), tx.clone(), waker.clone());
                         self.agenda_tasks.push(rt.spawn(async move {
                             loop {
                                 match isle_platform_win::weather::fetch_url_text(&url).await {
-                                    Ok(text) => send(&tx, &waker, AppEvent::Calendar(text)),
-                                    Err(err) => tracing::warn!("agenda: {err:#}"),
+                                    Ok(text) => send(&tx, &waker, AppEvent::Calendar(url.clone(), text)),
+                                    // The address is secret: the log names only its host (no
+                                    // user:password@), and fetch_url_text's errors carry no URL.
+                                    Err(err) => {
+                                        let host = url.split("://").nth(1).unwrap_or("").split(['/', '?', '#']).next().unwrap_or("");
+                                        let host = host.rsplit('@').next().unwrap_or("");
+                                        tracing::warn!("agenda {host}: {err:#}");
+                                    }
                                 }
                                 tokio::time::sleep(Duration::from_secs(15 * 60)).await;
                             }
@@ -2915,6 +2952,15 @@ impl IsleApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One agenda, switched on, read with `raw`.
+    fn load_agenda(app: &mut IsleApp, raw: &str) {
+        const URL: &str = "https://example.com/a.ics";
+        if !app.config.calendars.iter().any(|c| c.url == URL) {
+            app.config.calendars.push(isle_core::config::CalendarFeed { url: URL.into(), name: "Teste".into(), on: true });
+        }
+        app.load_ics(URL, raw);
+    }
     #[test]
     fn tray_panel_opens_on_clicked_monitor_and_permission_card_is_preserved() {
         let mut app = IsleApp::new(IsleConfig::default());
@@ -3157,7 +3203,7 @@ mod tests {
     #[test]
     fn app_updates_clock_and_calendar_countdown() {
         let mut app = IsleApp::new(IsleConfig::default());
-        app.load_ics("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Deploy Prod\r\nDTSTART:20261110T220000Z\r\nEND:VEVENT\r\nEND:VCALENDAR");
+        load_agenda(&mut app, "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Deploy Prod\r\nDTSTART:20261110T220000Z\r\nEND:VEVENT\r\nEND:VCALENDAR");
         let ev_epoch = (isle_core::agenda::days_from_civil(2026, 11, 10) * 86_400 + 22 * 3600) as u64;
         app.tick_runtime_domain(ev_epoch - 300);
 
@@ -3185,14 +3231,14 @@ END:VCALENDAR");
         let mut cfg = IsleConfig::default();
         cfg.countdown_hours = 2;
         let mut app = IsleApp::new(cfg.clone());
-        app.load_ics(ics);
+        load_agenda(&mut app, ics);
         app.tick_runtime_domain(ev_epoch - 3 * 3600);
         assert_eq!(app.state.next_countdown_text, None, "3 h away, the window is 2 h");
         app.tick_runtime_domain(ev_epoch - 3600);
         assert_eq!(app.state.next_countdown_text.as_deref(), Some("Deploy Prod (1h)"));
         cfg.countdown_events = false;
         let mut app = IsleApp::new(cfg);
-        app.load_ics(ics);
+        load_agenda(&mut app, ics);
         app.tick_runtime_domain(ev_epoch - 300);
         assert_eq!(app.state.next_countdown_text, None);
     }
@@ -3299,7 +3345,7 @@ END:VCALENDAR");
         let mut app = IsleApp::new(IsleConfig::default());
         let noon = (days_from_civil(2026, 11, 11) * 86_400 + 15 * 3600) as u64;
         app.tick_runtime_domain(noon);
-        app.load_ics("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART;VALUE=DATE:20261104\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=4\r\nSUMMARY:Aluguel\r\nEND:VEVENT\r\nEND:VCALENDAR");
+        load_agenda(&mut app, "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART;VALUE=DATE:20261104\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=4\r\nSUMMARY:Aluguel\r\nEND:VEVENT\r\nEND:VCALENDAR");
         app.load_holidays(r#"[{"date":"2026-11-15","localName":"Proclamação da República"}]"#);
         let today = days_from_civil(2026, 11, 11);
         assert_eq!(app.state.today, today);
@@ -3816,7 +3862,7 @@ mod control_tests {
     #[test]
     fn agenda_reminders_come_five_at_a_time_and_each_once() {
         let mut app = IsleApp::new(IsleConfig::default());
-        app.state.agenda = (0..7).map(|i| isle_core::agenda::AgendaItem { title: format!("Evento {i}"), day: 100, minute: Some(600), holiday: false,
+        app.state.agenda = (0..7).map(|i| isle_core::agenda::AgendaItem { title: format!("Evento {i}"), day: 100, minute: Some(600), holiday: false, calendar: 0,
             }).collect();
         app.remind_agenda(100 * 1440 + 600);
         assert_eq!(app.alerts.len(), 6);

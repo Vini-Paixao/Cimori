@@ -174,15 +174,29 @@ impl PillRenderer {
                 Weight::Regular,
                 muted(),
             );
-            if let Some(h) = holiday {
+            // The day's calendar events first (they are what the day holds), then its holiday: two
+            // lines fit above the lists.
+            let events = s.agenda.iter().filter(|i| i.day == sel && !i.holiday);
+            let lines: Vec<(String, Color)> = events
+                .map(|i| {
+                    let title = match i.minute {
+                        Some(m) => format!("{:02}:{:02} {}", m / 60, m % 60, i.title),
+                        None => i.title.clone(),
+                    };
+                    (title, calendar_color(i.calendar))
+                })
+                .chain(holiday.map(|h| (h.title.clone(), red())))
+                .take(2)
+                .collect();
+            for (n, (text, color)) in lines.iter().enumerate() {
                 self.clipped_label(
-                    &h.title,
+                    text,
                     x + 24.,
-                    y + CONTENT + 135.,
+                    y + CONTENT + 135. + n as f32 * 18.,
                     day_width.min(150.),
                     11.,
                     Weight::Medium,
-                    red(),
+                    *color,
                 );
             }
         }
@@ -242,8 +256,9 @@ impl PillRenderer {
                             white()
                         },
                     );
-                    if s.ui.agenda_events && s.agenda.iter().any(|i| i.day == day && !i.holiday) && !today {
-                        self.round(cx + 9., hb.y + 2., 3., 3., 1.5, accent());
+                    // The day's first event's agenda colors its dot.
+                    if s.ui.agenda_events && let Some(first) = s.agenda.iter().find(|i| i.day == day && !i.holiday) {
+                        self.round(cx + 7., hb.y, 5., 5., 2.5, if today { ink() } else { calendar_color(first.calendar) });
                     }
                 }
                 _ => {}
@@ -297,13 +312,15 @@ impl PillRenderer {
                     tr("agenda.all_day").into()
                 };
                 self.label(&when, lx, ty + 1., 10., Weight::Regular, muted());
+                // A calendar event stands out (thick accent bar, white title); a holiday stays quiet.
+                let (bar, title) = if item.holiday { (2., muted()) } else { (3., white()) };
                 self.round(
                     lx + 48.,
                     ty + 1.,
-                    2.,
+                    bar,
                     16.,
                     1.,
-                    if item.holiday { red() } else { accent() },
+                    if item.holiday { red() } else { calendar_color(item.calendar) },
                 );
                 self.clipped_label(
                     &item.title,
@@ -312,7 +329,7 @@ impl PillRenderer {
                     cw - 59.,
                     12.,
                     Weight::Medium,
-                    white(),
+                    title,
                 );
             }
         }

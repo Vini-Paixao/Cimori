@@ -25,8 +25,11 @@ impl PillRenderer {
                 _ => None,
             };
             if let Some((t, index)) = tile {
+                    // The network control: Wi-Fi, the cable or nothing, and a warning without internet.
+                    let net = (t == ControlTile::Wifi).then(|| s.network_tile());
+                    let alert = net.as_ref().is_some_and(|n| n.alert);
                     let on = match t {
-                        ControlTile::Wifi => s.wifi_connected,
+                        ControlTile::Wifi => net.as_ref().map(|n| n.lit),
                         ControlTile::Bluetooth => s.bluetooth_on,
                         ControlTile::NightLight => s.night_light_on,
                         ControlTile::Microphone if s.mic_available => Some(!s.mic_muted),
@@ -43,7 +46,9 @@ impl PillRenderer {
                         hb.w,
                         hb.h,
                         if big { 15. } else { 11. },
-                        if on || held {
+                        if alert && !held {
+                            Color::from_rgba8(235, 87, 87, 46)
+                        } else if on || held {
                             tint()
                         } else {
                             Color::from_rgba8(255, 255, 255, 6)
@@ -53,10 +58,15 @@ impl PillRenderer {
                         self.stroke_round(hb.x, hb.y, hb.w, hb.h, if big { 15. } else { 11. }, accent());
                     }
                     let cx = if big { hb.x + 26. } else { hb.x + hb.w / 2. };
-                    self.control_icon(t, cx, hb.y + if big { 27. } else { 15. });
+                    let icon_y = hb.y + if big { 27. } else { 15. };
+                    match &net {
+                        Some(n) => self.ui_icon(n.icon, cx, icon_y, 20., if alert { red() } else { white() }),
+                        None => self.control_icon(t, cx, icon_y),
+                    }
+                    let title = net.as_ref().map_or(t.label(), |n| n.title.as_str());
                     if big {
                         self.label(
-                            t.label(),
+                            title,
                             hb.x + 52.,
                             hb.y + 11.,
                             13.,
@@ -64,7 +74,7 @@ impl PillRenderer {
                             white(),
                         );
                         let sub = match t {
-                            ControlTile::Wifi => s.wifi_name.as_deref().unwrap_or(tr("control.settings")),
+                            ControlTile::Wifi => net.as_ref().map_or("", |n| n.subtitle.as_str()),
                             ControlTile::Bluetooth | ControlTile::NightLight => {
                                 match if t == ControlTile::Bluetooth { s.bluetooth_on } else { s.night_light_on } {
                                     Some(true) => tr("control.on"),
@@ -82,12 +92,12 @@ impl PillRenderer {
                             hb.w - 62.,
                             11.,
                             Weight::Regular,
-                            muted(),
+                            if alert { red() } else { muted() },
                         );
                     } else {
                         let label = self
                             .text
-                            .ellipsize(t.label(), hb.w - 6., 10., Weight::Medium);
+                            .ellipsize(title, hb.w - 6., 10., Weight::Medium);
                         self.centered_label(&label, cx, hb.y + 30., 10., Weight::Medium, muted());
                     }
                     continue;

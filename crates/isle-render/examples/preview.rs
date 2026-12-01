@@ -209,6 +209,10 @@ fn shots() {
     agenda
         .agenda
         .sort_by_key(|i| (i.day, i.minute.map_or(-1, |m| m as i64)));
+    // Two more agendas, in their own colors.
+    for item in &mut agenda.agenda {
+        item.calendar = match item.title.as_str() { "Fatura do cartão" => 1, "Jantar com a família" => 2, _ => item.calendar };
+    }
     let mut agenda_holiday = agenda.clone();
     agenda_holiday.agenda_day = isle_core::agenda::days_from_civil(2026, 11, 20);
     let mut notification_banner = notifications.clone();
@@ -534,6 +538,25 @@ O Node não está instalado. Vou instalar o nvm-windows pelo winget.", true, Non
             control.clone(),
             settled(520.0, 360.0, 26.0),
         ),
+        // Without Wi-Fi, the cable: connected, then with no internet (the control warns).
+        (
+            "control-center-ethernet",
+            {
+                let mut s = control.clone();
+                (s.wifi_connected, s.wifi_name, s.wired_connected, s.internet) = (Some(false), None, Some(true), Some(true));
+                s
+            },
+            settled(520.0, 360.0, 26.0),
+        ),
+        (
+            "control-center-offline",
+            {
+                let mut s = control.clone();
+                (s.wifi_connected, s.wifi_name, s.wired_connected, s.internet) = (Some(false), None, Some(true), Some(false));
+                s
+            },
+            settled(520.0, 360.0, 26.0),
+        ),
         (
             "control-output-menu",
             {
@@ -629,7 +652,11 @@ O Node não está instalado. Vou instalar o nvm-windows pelo winget.", true, Non
     wide.modules.shelf = true;
     wide.modules.usb = true;
     wide.modules.downloads = true;
-    wide.calendar_ics_url = Some("https://calendar.google.com/x.ics".into());
+    wide.calendars = vec![
+        isle_core::config::CalendarFeed { url: "https://calendar.google.com/x.ics".into(), name: "Marcus".into(), on: true },
+        isle_core::config::CalendarFeed { url: "https://calendar.google.com/y.ics".into(), name: "Assinaturas".into(), on: true },
+        isle_core::config::CalendarFeed { url: "https://outlook.office365.com/z.ics".into(), name: String::new(), on: false },
+    ];
     for tab in isle_core::prefs::SettingsTab::ALL {
         settings_shot(&dir, &format!("settings-{}", tab.key()), (1180, 760), scale, tab, &wide, &base);
     }

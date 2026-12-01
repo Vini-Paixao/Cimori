@@ -135,6 +135,7 @@ pub enum ActionId {
     /// The Windhawk bridge's source to the clipboard.
     CopyBridge,
     AddCommand,
+    AddCalendar,
 }
 
 /// The welcome's steps: their titles' keys and rows, in order (Mac Island & Dock's SetupStep).
@@ -170,6 +171,8 @@ pub enum PrefKind {
     Info,
     /// Scheduled commands, with a switch and a remove button on each line.
     CommandList,
+    /// The agendas (`calendars`): color, name, a switch and a remove button on each line.
+    CalendarList,
     /// Keys recorded by a click and a press (`shortcut::code` as `PrefValue::Index`; 0 none).
     Shortcut,
 }
@@ -413,6 +416,17 @@ const COMMAND_DAY_CHIPS: &[(&str, &str)] = &[
     ("sun", "cmd.sun"), ("mon", "cmd.mon"), ("tue", "cmd.tue"), ("wed", "cmd.wed"),
     ("thu", "cmd.thu"), ("fri", "cmd.fri"), ("sat", "cmd.sat"),
 ];
+
+/// The typed address joins the agendas, on; the field clears.
+pub fn add_calendar(cfg: &mut IsleConfig) -> Result<(), &'static str> {
+    let url = crate::config::calendar_url(&cfg.calendar_draft).ok_or("calendar.bad_url")?;
+    if cfg.calendars.iter().any(|c| c.url == url) {
+        return Err("calendar.duplicate");
+    }
+    cfg.calendars.push(crate::config::CalendarFeed { url, name: String::new(), on: true });
+    cfg.calendar_draft.clear();
+    Ok(())
+}
 
 pub fn add_command(cfg: &mut IsleConfig) -> Result<(), &'static str> {
     use crate::schedule::{EVERY_DAY, ScheduledCommand, WEEKDAYS, WEEKEND, parse_time};
@@ -691,8 +705,14 @@ static PREFS: &[Pref] = &[
     switch!("ui.mic_button", Control, "sound", ui.mic_button, on_control),
     // Agenda
     module!("modules.agenda", Agenda, agenda),
-    Pref { id: "calendar_ics_url", tab: SettingsTab::Agenda, card: "calendar", kind: PrefKind::Text { secret: true, placeholder: "https://..." },
-        get: |c| text_opt(&c.calendar_ics_url), set: |c, v| set_opt(&mut c.calendar_ics_url, v), enabled: on_agenda, restart: false },
+    Pref { id: "calendars", tab: SettingsTab::Agenda, card: "calendar", kind: PrefKind::CalendarList,
+        get: none, set: ignore, enabled: on_agenda, restart: false },
+    Pref { id: "calendar_draft", tab: SettingsTab::Agenda, card: "calendar", kind: PrefKind::Text { secret: true, placeholder: "https://… .ics" },
+        get: |c| PrefValue::Text(c.calendar_draft.clone()),
+        set: |c, v| if let PrefValue::Text(text) = v { c.calendar_draft = text; },
+        enabled: on_agenda, restart: false },
+    Pref { id: "action.add_calendar", tab: SettingsTab::Agenda, card: "calendar", kind: PrefKind::Action(ActionId::AddCalendar),
+        get: none, set: ignore, enabled: on_agenda, restart: false },
     switch!("holidays", Agenda, "calendar", holidays, on_agenda),
     Pref { id: "holidays_country", tab: SettingsTab::Agenda, card: "calendar", kind: PrefKind::Text { secret: false, placeholder: "placeholder.windows_region" },
         get: |c| PrefValue::Text(c.holidays_country.clone()),
