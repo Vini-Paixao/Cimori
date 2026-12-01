@@ -393,7 +393,7 @@ impl IsleApp {
         if !cfg!(test) { isle_platform_win::locale::apply_language(&config.language); }
         SYSTEM_ZONE.store(config.timezone_system, std::sync::atomic::Ordering::Relaxed);
         let fahrenheit = config.weather_fahrenheit;
-        let (bar, bar_quota_strip, modules) = (config.bar_shown(), config.bar_quota_strip, config.modules);
+        let (bar, modules) = (config.bar_shown(), config.modules);
         let per_page = config.notifications_per_page as usize;
         let ui = config.ui;
         let power = config.power;
@@ -415,7 +415,7 @@ impl IsleApp {
             config,
             islands: vec![Presence::new()],
             state: {
-                let mut state = IslandState { ui, fahrenheit, bar, bar_quota_strip, modules, control_tiles, control_mixer, control_outputs, ..IslandState::default() };
+                let mut state = IslandState { ui, fahrenheit, bar, modules, control_tiles, control_mixer, control_outputs, ..IslandState::default() };
                 state.notifications.per_page = per_page;
                 state.power = power;
                 state.hibernate_allowed = !cfg!(test) && isle_platform_win::power::hibernate_allowed();
@@ -792,7 +792,6 @@ impl IsleApp {
         SYSTEM_ZONE.store(c.timezone_system, std::sync::atomic::Ordering::Relaxed);
         isle_render::window::set_animation_level(c.animations);
         self.state.bar = c.bar_shown();
-        self.state.bar_quota_strip = c.bar_quota_strip;
         self.state.modules = c.modules;
         self.state.ui = c.ui;
         self.state.fahrenheit = c.weather_fahrenheit;
@@ -3218,10 +3217,8 @@ END:VCALENDAR");
         use isle_core::config::BarItem;
         let mut cfg = IsleConfig::default();
         cfg.bar_items = vec![BarItem::Weather, BarItem::Clock];
-        cfg.bar_quota_strip = false;
         let app = IsleApp::new(cfg);
         assert_eq!(app.state.bar, vec![BarItem::Weather, BarItem::Clock]);
-        assert!(!app.state.bar_quota_strip);
         let mut cfg = IsleConfig::default();
         cfg.bar_items.clear();
         assert_eq!(IsleApp::new(cfg).state.bar, vec![BarItem::Clock], "never an empty bar");

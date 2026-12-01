@@ -396,8 +396,6 @@ pub struct IslandState {
     /// The bar's items in the settings' order (`IsleConfig::bar_items`).
     #[serde(skip, default = "default_bar")]
     pub bar: Vec<crate::config::BarItem>,
-    #[serde(skip, default = "yes")]
-    pub bar_quota_strip: bool,
     /// What the running Pomodoro, timer or stopwatch shows on the bar's Timer item.
     #[serde(skip)]
     pub timer_text: Option<String>,
@@ -552,7 +550,6 @@ impl Default for IslandState {
             drop_hint: false,
             panel_scroll:0.,
             bar: default_bar(),
-            bar_quota_strip: true,
             timer_text: None,
             timer_fill: None,
             modules: Default::default(),

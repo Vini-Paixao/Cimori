@@ -27,6 +27,8 @@ timer = "Timer"
 tray = "Tray"
 power = "Power"
 stats = "PC usage"
+claude_usage = "Claude usage"
+codex_usage = "Codex usage"
 
 [tile]
 wifi = "Wi-Fi"
@@ -462,11 +464,6 @@ words = "order items icons pill bar"
 name = "Clock in the middle"
 desc = "The other items rearrange on both sides of it, in the list's order"
 words = "clock center middle align"
-
-[pref.bar_quota_strip]
-name = "AI quota bars"
-desc = "Under the pill"
-words = "usage ai claude codex limit quota"
 
 [pref.clock_24h]
 name = "Format"

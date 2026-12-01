@@ -189,7 +189,6 @@ impl PillRenderer {
         let mut st = state.clone();
         st.mode = PillMode::CompactBar;
         st.bar = cfg.bar_shown();
-        st.bar_quota_strip = cfg.bar_quota_strip;
         st.modules = cfg.modules;
         st.ui = cfg.ui;
         st.phase8.download_meter = cfg.modules.downloads && cfg.download_meter;

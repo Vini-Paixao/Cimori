@@ -175,3 +175,17 @@ fn a_ticking_clock_does_not_change_the_pill() {
     s.clock_text = "20:08".into();
     assert_eq!(a, isle_render::pages::compact_tray_width(&s));
 }
+
+#[test]
+fn usage_rings_show_once_the_quota_is_known() {
+    use isle_core::config::BarItem;
+    let mut s = isle_core::state::IslandState::default();
+    s.bar = vec![BarItem::Clock, BarItem::ClaudeUsage, BarItem::CodexUsage];
+    let text = isle_render::text::Text::new();
+    let items = |s: &isle_core::state::IslandState| {
+        isle_render::layout::compact_slots(&text, 0.0, 600.0, s).into_iter().map(|(i, _, _)| i).collect::<Vec<_>>()
+    };
+    assert_eq!(items(&s), vec![BarItem::Clock], "no quota read yet: no ring");
+    s.claude_quota.used_pct = 42.0;
+    assert_eq!(items(&s), vec![BarItem::Clock, BarItem::ClaudeUsage]);
+}

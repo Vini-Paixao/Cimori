@@ -318,6 +318,8 @@ const BAR_CHIPS: &[(&str, &str)] = &[
     ("tray", "bar.tray"),
     ("power", "bar.power"),
     ("stats", "bar.stats"),
+    ("claude_usage", "bar.claude_usage"),
+    ("codex_usage", "bar.codex_usage"),
 ];
 /// The panel's tabs, in `TabPage::NAV`'s order, by the names they show.
 const TAB_CHIPS: &[(&str, &str)] = &[
@@ -379,12 +381,14 @@ pub fn bar_key(i: BarItem) -> &'static str {
         BarItem::Tray => 7,
         BarItem::Power => 8,
         BarItem::Stats => 9,
+        BarItem::ClaudeUsage => 10,
+        BarItem::CodexUsage => 11,
     }]
     .0
 }
 pub fn bar_from_key(k: &str) -> Option<BarItem> {
     use BarItem::*;
-    [Clock, Next, Date, Media, Weather, Notifications, Timer, Tray, Power, Stats].into_iter().find(|i| bar_key(*i) == k)
+    [Clock, Next, Date, Media, Weather, Notifications, Timer, Tray, Power, Stats, ClaudeUsage, CodexUsage].into_iter().find(|i| bar_key(*i) == k)
 }
 pub fn tile_key(t: ControlTile) -> &'static str {
     TILE_CHIPS[ControlTile::CATALOG.iter().position(|x| *x == t).unwrap_or(0)].0
@@ -553,7 +557,6 @@ static PREFS: &[Pref] = &[
         enabled: always, restart: false },
     // Port of IslandPref::ClockCenter (mac-island 3.1.1).
     switch!("ui.clock_center", Bar, "items", ui.clock_center, always),
-    switch!("bar_quota_strip", Bar, "items", bar_quota_strip, always),
     Pref { id: "clock_24h", tab: SettingsTab::Bar, card: "clock", kind: PrefKind::Choice(&["24 h", "12 h"]),
         get: |c| PrefValue::Index(if c.clock_24h { 0 } else { 1 }),
         set: |c, v| if let PrefValue::Index(i) = v { c.clock_24h = i == 0 },

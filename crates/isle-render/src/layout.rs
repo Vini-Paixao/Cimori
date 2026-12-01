@@ -668,6 +668,11 @@ fn bar_entries(text: &crate::text::Text, s: &IslandState) -> Vec<(isle_core::con
             BarItem::Timer => s.timer_text.as_deref().filter(|_| s.modules.timer).map(|t| (text.width(&zeros(t), 12.0, Weight::Medium), false)),
             BarItem::Tray => s.modules.tray.then_some((26.0 * (isle_core::tray::inline_indices(&s.tray).len() + 1) as f32, false)),
             BarItem::Power => Some((crate::pages::POWER_W, false)),
+            BarItem::ClaudeUsage | BarItem::CodexUsage => {
+                let q = if item == BarItem::ClaudeUsage { &s.claude_quota } else { &s.codex_quota };
+                // (Once read: a ring, its logo and the percent, as wide as "100%".)
+                (q.used_pct > 0.0 || q.reset_at_unix.is_some()).then(|| (crate::pages::USAGE_RING_W + text.width("100%", 12.0, Weight::Medium), false))
+            }
             BarItem::Stats => (!s.stats_text.is_empty()).then(|| (text.width(&s.stats_widest, 12.0, Weight::Medium), false)),
         }
     };

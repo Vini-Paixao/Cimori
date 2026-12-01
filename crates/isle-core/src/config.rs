@@ -87,8 +87,6 @@ pub struct IsleConfig {
     // The settings window (docs/superpowers/specs/2026-11-11-configuracoes-design.md).
     /// What the closed pill shows, left to right: the first flush left, the rest flush right.
     pub bar_items: Vec<BarItem>,
-    /// The AI quota bars along the pill's bottom.
-    pub bar_quota_strip: bool,
     pub clock_24h: bool,
     pub clock_seconds: bool,
     pub clock_weekday: bool,
@@ -194,6 +192,9 @@ pub enum BarItem {
     /// The PC's use: processor, video card and memory, and the processor's temperature when Windows
     /// tells it (mac-island 3.2–3.4).
     Stats,
+    /// Claude's and Codex's use as a ring with the provider's logo and the percent (a click opens Uso).
+    ClaudeUsage,
+    CodexUsage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -524,7 +525,6 @@ impl Default for IsleConfig {
             ai_opencode_model: String::new(),
             hook_port: 47830,
             bar_items: vec![BarItem::Clock, BarItem::Next, BarItem::Weather, BarItem::Tray],
-            bar_quota_strip: true,
             clock_24h: true,
             clock_seconds: false,
             clock_weekday: true,

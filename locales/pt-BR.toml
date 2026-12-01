@@ -27,6 +27,8 @@ timer = "Timer"
 tray = "Bandeja"
 power = "Desligar"
 stats = "Uso do PC"
+claude_usage = "Uso do Claude"
+codex_usage = "Uso do Codex"
 
 [tile]
 wifi = "Wi-Fi"
@@ -462,11 +464,6 @@ words = "ordem itens ícones pílula barra"
 name = "Relógio no meio"
 desc = "Os outros itens se reorganizam dos dois lados dele, na ordem da lista"
 words = "relógio centro meio centralizar alinhar"
-
-[pref.bar_quota_strip]
-name = "Barras de cota da IA"
-desc = "Embaixo da pílula"
-words = "uso ia claude codex limite"
 
 [pref.clock_24h]
 name = "Formato"

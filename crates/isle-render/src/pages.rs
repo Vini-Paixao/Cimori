@@ -121,6 +121,9 @@ thread_local! {
 
 /// A lock or keyboard bubble out of the minimized line (mac-island 3.4, #7520): its text and a margin,
 /// low and round like the line it grows from. (width, height, radius)
+/// A usage item's ring and the room after it, before its percent.
+pub const USAGE_RING_W: f32 = 24.0;
+
 pub fn bubble_size(text: &str) -> (f32, f32, f32) {
     let w = BAR_TEXT.with(|t| t.width(text, 12.0, crate::text::Weight::Semibold));
     ((w + 28.0).round(), 26.0, 13.0)
@@ -336,6 +339,7 @@ pub fn compute_hitboxes(
                         BarItem::Timer => UiAction::SwitchTab(isle_core::state::TabPage::Timer),
                         BarItem::Power => UiAction::OpenPower,
                         BarItem::Stats => UiAction::OpenTaskManager,
+                        BarItem::ClaudeUsage | BarItem::CodexUsage => UiAction::SwitchTab(isle_core::state::TabPage::AiHub),
                         _ => continue,
                     };
                     boxes.push(HitBox { x, y, w: w - 4.0, h: 24.0, action });

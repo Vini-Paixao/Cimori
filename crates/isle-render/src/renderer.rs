@@ -756,6 +756,14 @@ impl PillRenderer {
                 }
                 BarItem::Tray => {}
                 BarItem::Power => self.ui_icon(Icon::Power, sx + sw / 2., y + h / 2., 15., icon()),
+                BarItem::ClaudeUsage | BarItem::CodexUsage => {
+                    let (q, id) = if item == BarItem::ClaudeUsage { (&state.claude_quota, "claude") } else { (&state.codex_quota, "codex") };
+                    let pct = q.used_pct.clamp(0.0, 100.0);
+                    let cy = y + h / 2.;
+                    self.ring(sx + 9., cy, 8., pct / 100., quota_bar_color(pct), 2.2);
+                    self.provider_logo(id, sx + 4.5, cy - 4.5, 9.);
+                    self.label(&format!("{pct:.0}%"), sx + crate::pages::USAGE_RING_W, centered_top(y, h, 12.), 12., Weight::Medium, white());
+                }
                 BarItem::Stats => {
                     let t = state.stats_text.clone();
                     self.bar_text(&t, sx, sw, y, h, false, state);
@@ -763,9 +771,6 @@ impl PillRenderer {
             }
         }
         self.draw_download_meter(x, y, w, state);
-        if state.bar_quota_strip && (state.claude_quota.used_pct > 0.0 || state.codex_quota.used_pct > 0.0) {
-            self.draw_quota_strip(x + 14.0, y + h - 5.0, w - 28.0, state);
-        }
         for hb in compute_hitboxes(x*2.0+w,w,h,y,state) {
             match hb.action {
                 UiAction::TrayClick(i,_) => {
@@ -993,33 +998,6 @@ impl PillRenderer {
             let label_w = self.text.width(label, SMALL, Weight::Semibold);
             self.label(label, hb.x + (hb.w - label_w) * 0.5, centered_top(hb.y, hb.h, SMALL), SMALL, Weight::Semibold, ink,
             );
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-
-    /// Mac Island & Dock's "big day" calendar card: the day big beside the month, that day's events
-    /// and what comes next, holidays in red.
-
-    fn draw_quota_strip(&mut self, x: f32, y: f32, total_w: f32, state: &IslandState) {
-        if total_w <= 20.0 {
-            return;
-        }
-        let bar_w = (total_w - 8.0) * 0.5;
-        for (idx, quota) in [&state.claude_quota, &state.codex_quota].iter().enumerate() {
-            let bx = x + (idx as f32) * (bar_w + 8.0);
-            let mut bg = Paint::default();
-            bg.set_color(Color::from_rgba8(255, 255, 255, 30));
-            let s = self.scale;
-            if let Some(rect) = Rect::from_xywh(bx * s, y * s, bar_w * s, 3.0 * s) {
-                self.layer.fill_rect(rect, &bg, Transform::identity(), None);
-            }
-            let fill_w = (bar_w * (quota.used_pct.clamp(0.0, 100.0) / 100.0)).max(2.0);
-            let mut fg = Paint::default();
-            fg.set_color(quota_bar_color(quota.used_pct));
-            if let Some(rect) = Rect::from_xywh(bx * s, y * s, fill_w * s, 3.0 * s) {
-                self.layer.fill_rect(rect, &fg, Transform::identity(), None);
-            }
         }
     }
 }
