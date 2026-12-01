@@ -218,8 +218,8 @@ fn another(p: &prefs::Pref, v: &prefs::PrefValue) -> Option<prefs::PrefValue> {
 fn every_pref_keeps_a_changed_value_through_settings_json() {
     let mut failures = Vec::new();
     for p in prefs::all() {
-        if matches!(p.kind, PrefKind::Action(_) | PrefKind::Info | PrefKind::CommandList)
-            || p.id.starts_with("command_draft.") {
+        if matches!(p.kind, PrefKind::Action(_) | PrefKind::Info | PrefKind::CommandList | PrefKind::CalendarList)
+            || p.id.starts_with("command_draft.") || p.id == "calendar_draft" {
             continue;
         }
         let mut c = IsleConfig::default();
@@ -293,4 +293,19 @@ fn neon_takes_the_accents_place() {
     assert!(!(accent.enabled)(&c), "the theme's palette colors everything");
     c.neon_palette = isle_core::neon::OWN;
     assert!((accent.enabled)(&c), "\"Sua cor\" is built from it");
+}
+
+#[test]
+fn an_agenda_is_added_once_and_the_field_clears() {
+    let mut c = IsleConfig::default();
+    c.calendar_draft = "webcal://p01.icloud.com/published/2/abc".into();
+    prefs::add_calendar(&mut c).unwrap();
+    assert_eq!(c.calendars.len(), 1);
+    assert!(c.calendars[0].on && c.calendars[0].url == "https://p01.icloud.com/published/2/abc");
+    assert!(c.calendar_draft.is_empty(), "o campo limpa");
+    c.calendar_draft = "https://p01.icloud.com/published/2/abc".into();
+    assert_eq!(prefs::add_calendar(&mut c), Err("calendar.duplicate"));
+    c.calendar_draft = "minha agenda".into();
+    assert_eq!(prefs::add_calendar(&mut c), Err("calendar.bad_url"));
+    assert_eq!(c.calendars.len(), 1);
 }

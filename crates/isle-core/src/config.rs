@@ -19,6 +19,29 @@ pub struct WeatherConfig {
     pub longitude: f64,
 }
 
+/// One agenda read from an .ics address (Google, Outlook, iCloud…): its place in the list is its
+/// color (see agenda::CALENDAR_COLORS).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CalendarFeed {
+    /// The secret address; webcal:// is kept as https://.
+    pub url: String,
+    /// The name its feed gives (X-WR-CALNAME), filled in at the first read; empty until then.
+    pub name: String,
+    pub on: bool,
+}
+
+/// An agenda address as kept: trimmed, webcal:// read as https://; None when it isn't one.
+pub fn calendar_url(text: &str) -> Option<String> {
+    let text = text.trim();
+    let lower = text.to_ascii_lowercase();
+    let rest = ["webcals://", "webcal://", "https://", "http://"].iter()
+        .find(|p| lower.starts_with(*p))
+        .map(|p| &text[p.len()..])?;
+    let scheme = if lower.starts_with("http://") { "http://" } else { "https://" };
+    (!rest.is_empty() && !rest.contains(char::is_whitespace)).then(|| format!("{scheme}{rest}"))
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CommandDraft {
     pub name: String,
@@ -68,6 +91,13 @@ pub struct IsleConfig {
     /// A banner when an agenda event is due, this many minutes before it (the mod: at its time).
     pub agenda_reminders: bool,
     pub agenda_reminder_minutes: u32,
+    /// The agendas shown, in their order (colors follow it).
+    pub calendars: Vec<CalendarFeed>,
+    /// The address being typed in the Agenda settings, before "Adicionar".
+    #[serde(skip)]
+    pub calendar_draft: String,
+    /// The one address of older versions: read once into `calendars` (see `sanitized`).
+    #[serde(skip_serializing)]
     pub calendar_ics_url: Option<String>,
     pub pinned_tray_apps: Vec<PinnedTrayApp>,
     pub folder_pins: Vec<String>,
@@ -513,6 +543,8 @@ impl Default for IsleConfig {
             weather_fahrenheit: false,
             agenda_reminders: true,
             agenda_reminder_minutes: 0,
+            calendars: Vec::new(),
+            calendar_draft: String::new(),
             calendar_ics_url: None,
             pinned_tray_apps: Vec::new(),
             folder_pins: Vec::new(),
@@ -644,6 +676,12 @@ impl IsleConfig {
         within(&mut self.countdown_hours, 1..=48, d.countdown_hours);
         within(&mut self.gap_px, 0..=40, d.gap_px);
         within(&mut self.agenda_reminder_minutes, 0..=1440, d.agenda_reminder_minutes);
+        // An older settings.json's one agenda becomes the first of the list.
+        if let Some(url) = self.calendar_ics_url.take().as_deref().and_then(calendar_url)
+            && !self.calendars.iter().any(|c| c.url == url)
+        {
+            self.calendars.insert(0, CalendarFeed { url, name: String::new(), on: true });
+        }
         within(&mut self.pomodoro_focus_secs, 60..=86_400, d.pomodoro_focus_secs);
         within(&mut self.pomodoro_break_secs, 60..=86_400, d.pomodoro_break_secs);
         within(&mut self.timer_default_secs, 60..=86_400, d.timer_default_secs);
@@ -896,9 +934,12 @@ impl IsleConfig {
             let unescaped = unescape_windhawk_str(raw_agendas);
             for line in unescaped.lines() {
                 let parts: Vec<&str> = line.split('\t').collect();
-                if let Some(url) = parts.get(2).map(|s| s.trim()).filter(|s| s.starts_with("http")) {
-                    cfg.calendar_ics_url = Some(url.to_string());
-                    break;
+                // Every agenda of the mod's ("s"/"u", color, address), not only its first; their
+                // names come with their first read, as in the mod.
+                if let Some(url) = parts.get(2).and_then(|s| calendar_url(s))
+                    && !cfg.calendars.iter().any(|c| c.url == url)
+                {
+                    cfg.calendars.push(CalendarFeed { url, name: String::new(), on: true });
                 }
             }
         }
@@ -973,6 +1014,19 @@ impl IsleConfig {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn calendar_addresses_take_webcal_and_an_older_single_one_moves_into_the_list() {
+        assert_eq!(calendar_url(" webcal://p01.icloud.com/x.ics "), Some("https://p01.icloud.com/x.ics".into()));
+        assert_eq!(calendar_url("HTTPS://calendar.google.com/a b"), None);
+        assert_eq!(calendar_url("calendar.google.com/x.ics"), None);
+        let old: IsleConfig = serde_json::from_str(r#"{"calendar_ics_url":"https://calendar.google.com/x/basic.ics"}"#).unwrap();
+        let cfg = old.sanitized();
+        assert_eq!(cfg.calendars, vec![CalendarFeed { url: "https://calendar.google.com/x/basic.ics".into(), name: String::new(), on: true }]);
+        let saved = serde_json::to_string(&cfg).unwrap();
+        assert!(!saved.contains("calendar_ics_url"), "the old key is not written back");
+        assert_eq!(serde_json::from_str::<IsleConfig>(&saved).unwrap().sanitized().calendars.len(), 1);
+    }
+
+    #[test]
     fn holidays_country_is_the_chosen_one_else_the_system_one_else_brazil() {
         let mut c = super::IsleConfig::default();
         assert_eq!(c.holidays_country_or(Some("PT".into())), "PT");
@@ -1009,7 +1063,7 @@ mod tests {
         let cfg = IsleConfig::from_windhawk_backup(&raw);
         assert!(!cfg.monitors.is_empty() && cfg.monitors.iter().all(|m| m.starts_with(r"\\.\DISPLAY")));
         assert!(!cfg.weather.label.is_empty() && cfg.weather.label.contains(", "));
-        assert!(cfg.calendar_ics_url.as_deref().is_some_and(|url| url.starts_with("https://")));
+        assert!(!cfg.calendars.is_empty() && cfg.calendars.iter().all(|c| c.url.starts_with("https://")));
         assert!(!cfg.pinned_tray_apps.is_empty() && cfg.pinned_tray_apps.iter().all(|a| !a.display_name.contains('\t')));
         assert!(cfg.folder_pins.iter().all(|p| !p.contains('\n')));
     }

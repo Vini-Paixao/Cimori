@@ -183,7 +183,7 @@ impl PillRenderer {
                         Some(m) => format!("{:02}:{:02} {}", m / 60, m % 60, i.title),
                         None => i.title.clone(),
                     };
-                    (title, accent())
+                    (title, calendar_color(i.calendar))
                 })
                 .chain(holiday.map(|h| (h.title.clone(), red())))
                 .take(2)
@@ -256,8 +256,9 @@ impl PillRenderer {
                             white()
                         },
                     );
-                    if s.ui.agenda_events && s.agenda.iter().any(|i| i.day == day && !i.holiday) {
-                        self.round(cx + 7., hb.y, 5., 5., 2.5, if today { ink() } else { accent() });
+                    // The day's first event's agenda colors its dot.
+                    if s.ui.agenda_events && let Some(first) = s.agenda.iter().find(|i| i.day == day && !i.holiday) {
+                        self.round(cx + 7., hb.y, 5., 5., 2.5, if today { ink() } else { calendar_color(first.calendar) });
                     }
                 }
                 _ => {}
@@ -319,7 +320,7 @@ impl PillRenderer {
                     bar,
                     16.,
                     1.,
-                    if item.holiday { red() } else { accent() },
+                    if item.holiday { red() } else { calendar_color(item.calendar) },
                 );
                 self.clipped_label(
                     &item.title,

@@ -63,3 +63,12 @@ pub(crate) fn line() -> Color {
 pub(crate) fn tint() -> Color {
     accent_alpha(26)
 }
+
+/// An agenda's color by its place in the settings' list: the first takes the accent.
+pub(crate) fn calendar_color(i: usize) -> Color {
+    let palette = isle_core::agenda::CALENDAR_COLORS;
+    match i {
+        0 => accent(),
+        i => { let (r, g, b) = palette[(i - 1) % palette.len()]; Color::from_rgba8(r, g, b, 255) }
+    }
+}

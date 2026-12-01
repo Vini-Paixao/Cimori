@@ -200,8 +200,8 @@ pub fn name_room(row: &RowBox, text: &Text, view: &SettingsView) -> f32 {
 
 /// A row's description as drawn: wrapped to its room, up to `DESC_LINES` lines.
 pub fn desc_lines(row: &RowBox, text: &Text, view: &SettingsView) -> Vec<String> {
-    let desc = match (row.pref.id, view.command_error) {
-        ("action.add_command", Some(key)) => tr(key).to_owned(),
+    let desc = match view.add_error {
+        Some((id, key)) if id == row.pref.id => tr(key).to_owned(),
         _ => desc_text(row.pref),
     };
     if desc.is_empty() {
@@ -212,8 +212,10 @@ pub fn desc_lines(row: &RowBox, text: &Text, view: &SettingsView) -> Vec<String>
 
 /// The row's height for `w` of room.
 fn row_height(p: &'static Pref, w: f32, cfg: &IsleConfig, view: &SettingsView, text: &Text) -> (f32, f32) {
-    if p.kind == PrefKind::CommandList {
-        return (cfg.scheduled_commands.len().max(1) as f32 * COMMAND_ROW_H, 0.0);
+    match p.kind {
+        PrefKind::CommandList => return (cfg.scheduled_commands.len().max(1) as f32 * COMMAND_ROW_H, 0.0),
+        PrefKind::CalendarList => return (cfg.calendars.len().max(1) as f32 * COMMAND_ROW_H, 0.0),
+        _ => {}
     }
     let probe = RowBox { pref: p, x: 0.0, y: 0.0, w, h: 0.0, card: String::new(), enabled: true, head: ROW };
     let lines = desc_lines(&probe, text, view).len();
@@ -419,7 +421,7 @@ pub fn control_rect(row: &RowBox, text: &Text) -> (f32, f32, f32, f32) {
         }
         PrefKind::Chips => (row.x, row.y + row.head, row.w, row.h - row.head),
         PrefKind::Monitors => (row.x, row.y + row.head, row.w, MAP_H),
-        PrefKind::CommandList => (row.x, row.y, row.w, row.h),
+        PrefKind::CommandList | PrefKind::CalendarList => (row.x, row.y, row.w, row.h),
         PrefKind::CitySearch => (row.x, row.y + row.head, row.w.min(360.0), 30.0),
         PrefKind::Info => (row.x + row.w * 0.4, row.y, row.w * 0.6, row.head),
         PrefKind::Shortcut => {
@@ -462,6 +464,7 @@ pub fn action_label(p: &Pref) -> &'static str {
             ShowWelcome => "button.show",
             CopyBridge => "button.copy_bridge",
             AddCommand => "cmd.add",
+            AddCalendar => "calendar.add",
         }),
         _ => "",
     }
@@ -526,11 +529,18 @@ fn row_hits(hits: &mut Vec<Hit>, row: &RowBox, cfg: &IsleConfig, view: &Settings
             }
         }
         PrefKind::Info => {}
-        PrefKind::CommandList => {
-            for i in 0..cfg.scheduled_commands.len() {
+        PrefKind::CommandList | PrefKind::CalendarList => {
+            let calendars = row.pref.kind == PrefKind::CalendarList;
+            let count = if calendars { cfg.calendars.len() } else { cfg.scheduled_commands.len() };
+            for i in 0..count {
                 let (switch_x, remove_x, center_y) = command_controls(row, i);
-                push(hits, Hit { x: switch_x, y: center_y - SWITCH.1 / 2.0, w: SWITCH.0, h: SWITCH.1, action: SettingsAction::CommandToggle(i) }, top, bottom);
-                push(hits, Hit { x: remove_x, y: center_y - 12.0, w: 24.0, h: 24.0, action: SettingsAction::CommandRemove(i) }, top, bottom);
+                let (toggle, remove) = if calendars {
+                    (SettingsAction::CalendarToggle(i), SettingsAction::CalendarRemove(i))
+                } else {
+                    (SettingsAction::CommandToggle(i), SettingsAction::CommandRemove(i))
+                };
+                push(hits, Hit { x: switch_x, y: center_y - SWITCH.1 / 2.0, w: SWITCH.0, h: SWITCH.1, action: toggle }, top, bottom);
+                push(hits, Hit { x: remove_x, y: center_y - 12.0, w: 24.0, h: 24.0, action: remove }, top, bottom);
             }
         }
         PrefKind::Shortcut => {

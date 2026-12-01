@@ -88,9 +88,12 @@ fn the_preview_is_the_real_bar() {
 #[test]
 fn secrets_never_draw_their_text() {
     let mut a = IsleConfig::default();
-    a.calendar_ics_url = Some("https://calendar.google.com/calendar/ical/segredo/basic.ics".into());
+    a.calendars = vec![isle_core::config::CalendarFeed { url: "https://calendar.google.com/calendar/ical/segredo/basic.ics".into(), name: String::new(), on: true }];
+    a.calendar_draft = "https://calendar.google.com/calendar/ical/rascunho/basic.ics".into();
     let mut b = IsleConfig::default();
-    b.calendar_ics_url = Some("https://outro.example/x.ics".into());
+    // The same site, another secret: only the site is ever drawn.
+    b.calendars = vec![isle_core::config::CalendarFeed { url: "https://calendar.google.com/calendar/ical/outro/basic.ics".into(), name: String::new(), on: true }];
+    b.calendar_draft = "https://calendar.google.com/calendar/ical/outro-rascunho/basic.ics".into();
     let v = view(SettingsTab::Agenda);
     let fa = PillRenderer::new(W as u32, H as u32).render_settings(&v, &a, &state()).clone();
     let fb = PillRenderer::new(W as u32, H as u32).render_settings(&v, &b, &state()).clone();

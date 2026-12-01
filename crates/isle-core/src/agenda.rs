@@ -14,6 +14,21 @@ pub struct AgendaItem {
     /// Local minute of the day; `None` all day.
     pub minute: Option<i32>,
     pub holiday: bool,
+    /// Its agenda's place in the settings' list (its color, see `CALENDAR_COLORS`); 0 for holidays.
+    #[serde(default)]
+    pub calendar: usize,
+}
+
+/// The agendas' colors after the first, which takes the theme's accent (one agenda looks as before).
+pub const CALENDAR_COLORS: [(u8, u8, u8); 6] =
+    [(94, 151, 246), (77, 182, 130), (182, 110, 222), (240, 192, 60), (64, 196, 200), (236, 102, 140)];
+
+/// The agenda's own name (X-WR-CALNAME), as the mod shows it.
+pub fn calendar_name(raw: &str) -> Option<String> {
+    raw.lines()
+        .find_map(|l| l.strip_prefix("X-WR-CALNAME:").or_else(|| l.strip_prefix("X-WR-CALNAME;").and_then(|r| r.split_once(':').map(|(_, v)| v))))
+        .map(|v| unescape(v).trim().chars().take(80).collect::<String>())
+        .filter(|n| !n.is_empty())
 }
 
 /// What the island understands of a repeat (RRULE), as the mod's IcsRule.
@@ -244,7 +259,7 @@ pub fn expand(events: &[IcsEvent], from: i64, to: i64) -> Vec<AgendaItem> {
             _ => vec![event.day],
         };
         items.extend(days.into_iter().filter(|d| (from..to).contains(d)).map(|day| AgendaItem {
-            title: event.title.clone(), day, minute: event.minute, holiday: false,
+            title: event.title.clone(), day, minute: event.minute, holiday: false, calendar: 0,
         }));
     }
     items.sort_by_key(|i| (i.day, i.minute.map_or(-1, |m| m as i64)));
@@ -258,7 +273,7 @@ pub fn parse_holidays(json: &str) -> Vec<AgendaItem> {
         let date = h.get("date")?.as_str()?;
         let num = |a: usize, b: usize| date.get(a..b)?.parse::<i64>().ok();
         let title = h.get("localName").or_else(|| h.get("name"))?.as_str()?;
-        Some(AgendaItem { title: title.chars().take(120).collect(), day: days_from_civil(num(0, 4)?, num(5, 7)?, num(8, 10)?), minute: None, holiday: true })
+        Some(AgendaItem { title: title.chars().take(120).collect(), day: days_from_civil(num(0, 4)?, num(5, 7)?, num(8, 10)?), minute: None, holiday: true, calendar: 0 })
     }).collect()
 }
 
@@ -301,7 +316,7 @@ mod tests {
 
     #[test]
     fn agenda_reminders_follow_the_mods_on_time_missed_and_too_old() {
-        let event = |title: &str, minute: Option<i32>| AgendaItem { title: title.into(), day: 100, minute, holiday: false };
+        let event = |title: &str, minute: Option<i32>| AgendaItem { title: title.into(), day: 100, minute, holiday: false, calendar: 0 };
         let items = [event("Daily", Some(600)), event("Feriado", None), event("Almoço", Some(720)), event("Ontem", Some(0))];
         let mut given = std::collections::HashSet::new();
         let at = |m: i64| 100 * 1440 + m;
@@ -389,6 +404,13 @@ mod tests {
         let items = expand(&parse_ics(&raw, OFFSET), days_from_civil(2026, 11, 1), days_from_civil(2027, 1, 31));
         assert!(titles_on(&items, 2026, 12, 5).is_empty());
         assert_eq!(titles_on(&items, 2027, 1, 5), vec!["Namoro"]);
+    }
+
+    #[test]
+    fn an_agenda_names_itself() {
+        assert_eq!(calendar_name("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Assinaturas\r\nBEGIN:VEVENT"), Some("Assinaturas".into()));
+        assert_eq!(calendar_name("X-WR-CALNAME;VALUE=TEXT:Fases da lua\nX"), Some("Fases da lua".into()));
+        assert_eq!(calendar_name("BEGIN:VCALENDAR\r\nX-WR-CALNAME:\r\n"), None);
     }
 
     #[test]

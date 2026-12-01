@@ -733,10 +733,20 @@ words = "microfone mudo"
 [pref.modules.agenda]
 name = "Mostrar a agenda"
 
-[pref.calendar_ics_url]
+[pref.calendars]
+name = "Agendas"
+desc = "Cada uma com sua cor. Desligue para esconder os eventos dela"
+words = "google outlook icloud ics calendário agendas cores"
+
+[pref.calendar_draft]
 name = "Endereço da agenda (.ics)"
-desc = "O endereço secreto do Google Agenda ou do Outlook"
-words = "google outlook ics calendário"
+desc = "Google Agenda: Configurações → a agenda → Endereço secreto no formato iCal. Outlook: Calendários compartilhados → Publicar"
+words = "google outlook icloud ics webcal calendário link secreto"
+
+[pref.action.add_calendar]
+name = "Nova agenda"
+desc = "Adiciona a agenda do endereço acima; o nome vem dela"
+words = "adicionar agenda calendário"
 
 [pref.holidays]
 name = "Feriados"
@@ -1495,6 +1505,12 @@ empty_title = "Nada tocando por enquanto."
 empty_sub = "Sua música aparece aqui quando começar."
 playing = "TOCANDO AGORA"
 paused = "EM PAUSA"
+
+[calendar]
+add = "Adicionar"
+none = "Nenhuma agenda ainda: cole o endereço dela abaixo"
+bad_url = "Cole um endereço que comece com https:// ou webcal://"
+duplicate = "Essa agenda já está na lista"
 
 [agenda]
 upcoming = "Próximos"

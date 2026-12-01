@@ -33,8 +33,8 @@ pub struct SettingsView {
     pub info: Vec<(&'static str, String)>,
     /// A short message under the page title (an error, "Exportado").
     pub status: Option<String>,
-    /// A validation message under the scheduled command form's add row.
-    pub command_error: Option<&'static str>,
+    /// A validation message under a form's add row: (that row's id, the message's key).
+    pub add_error: Option<(&'static str, &'static str)>,
     /// The shortcut row waiting for keys ("Clique e pressione as teclas").
     pub recording: Option<&'static str>,
     /// Keys just recorded: the character they typed (Ctrl+H, Esc) is not also typed into the window.
@@ -66,7 +66,7 @@ impl Default for SettingsView {
             dynamic: Vec::new(),
             info: Vec::new(),
             status: None,
-            command_error: None,
+            add_error: None,
             recording: None,
             just_recorded: false,
             caret: true,
@@ -126,4 +126,6 @@ pub enum SettingsAction {
     ClearShortcut(&'static str),
     CommandToggle(usize),
     CommandRemove(usize),
+    CalendarToggle(usize),
+    CalendarRemove(usize),
 }
