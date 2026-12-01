@@ -483,6 +483,10 @@ pub struct IslandState {
     pub agenda_day: i64,
     pub wifi_name: Option<String>,
     pub wifi_connected: Option<bool>,
+    /// A network cable with its link up; None unread.
+    pub wired_connected: Option<bool>,
+    /// Windows reaches the internet; None unread.
+    pub internet: Option<bool>,
     pub bluetooth_on: Option<bool>,
     pub night_light_on: Option<bool>,
     pub control_error: Option<String>,
@@ -594,6 +598,8 @@ impl Default for IslandState {
             agenda_day: 0,
             wifi_name: None,
             wifi_connected: None,
+            wired_connected: None,
+            internet: None,
             bluetooth_on: None,
             night_light_on: None,
             control_error: None,
@@ -652,5 +658,66 @@ mod tests {
         );
         // Next poll in the new window does not repeat the reset alert
         assert_eq!(quota.update_reading(2.0, Some(2000 + 18000), 2060), None);
+    }
+}
+
+/// What the network control shows, as mac-island's Network control: a connected Wi-Fi with its
+/// name, else the cable, else nothing connected. `alert` when Windows has no internet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetworkTile {
+    pub icon: crate::icons::Icon,
+    pub title: String,
+    pub subtitle: String,
+    /// Connected with internet: lit like a control that's on.
+    pub lit: bool,
+    pub alert: bool,
+}
+
+impl IslandState {
+    pub fn network_tile(&self) -> NetworkTile {
+        use crate::i18n::tr;
+        use crate::icons::Icon;
+        let offline = self.internet == Some(false);
+        let state = |connected: &str| if offline { tr("control.no_internet") } else { connected }.to_owned();
+        let tile = |icon, title: &str, subtitle: String, lit, alert| NetworkTile { icon, title: title.to_owned(), subtitle, lit, alert };
+        if self.wifi_connected == Some(true) {
+            let name = self.wifi_name.as_deref().unwrap_or(tr("control.connected"));
+            tile(Icon::Wifi, ControlTile::Wifi.label(), state(name), !offline, offline)
+        } else if self.wired_connected == Some(true) {
+            tile(Icon::Ethernet, tr("control.ethernet"), state(tr("control.connected")), !offline, offline)
+        } else if self.wired_connected == Some(false) {
+            tile(Icon::NoInternet, tr("control.network"), tr("control.disconnected").to_owned(), false, true)
+        } else {
+            // Unread yet: as before, Wi-Fi and its settings.
+            let sub = self.wifi_name.as_deref().unwrap_or(tr("control.settings")).to_owned();
+            tile(Icon::Wifi, ControlTile::Wifi.label(), sub, self.wifi_connected == Some(true), false)
+        }
+    }
+}
+
+#[cfg(test)]
+mod network_tile_tests {
+    use super::*;
+    use crate::i18n::tr;
+    use crate::icons::Icon;
+
+    #[test]
+    fn the_network_control_shows_wifi_else_the_cable_and_warns_without_internet() {
+        let mut s = IslandState::default();
+        s.wired_connected = Some(true);
+        s.internet = Some(true);
+        let t = s.network_tile();
+        assert_eq!((t.icon, t.title.as_str(), t.subtitle.as_str(), t.lit, t.alert), (Icon::Ethernet, tr("control.ethernet"), tr("control.connected"), true, false));
+        s.internet = Some(false);
+        let t = s.network_tile();
+        assert_eq!((t.subtitle.as_str(), t.lit, t.alert), (tr("control.no_internet"), false, true));
+        // A connected Wi-Fi comes first, with its name.
+        (s.wifi_connected, s.wifi_name, s.internet) = (Some(true), Some("Casa".into()), Some(true));
+        let t = s.network_tile();
+        assert_eq!((t.icon, t.subtitle.as_str(), t.alert), (Icon::Wifi, "Casa", false));
+        // Nothing connected.
+        (s.wifi_connected, s.wired_connected) = (Some(false), Some(false));
+        let t = s.network_tile();
+        assert_eq!((t.icon, t.title.as_str(), t.subtitle.as_str(), t.alert), (Icon::NoInternet, tr("control.network"), tr("control.disconnected"), true));
     }
 }

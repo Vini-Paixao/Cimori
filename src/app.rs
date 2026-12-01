@@ -2621,6 +2621,8 @@ impl IsleApp {
                     AppEvent::Controls(ControlEvent::Status(status)) => {
                         self.state.wifi_name = status.wifi_name;
                         self.state.wifi_connected = status.wifi_connected;
+                        self.state.wired_connected = status.wired_connected;
+                        self.state.internet = status.internet;
                         self.state.bluetooth_on = status.bluetooth_on;
                         self.state.night_light_on = status.night_light_on;
                     }

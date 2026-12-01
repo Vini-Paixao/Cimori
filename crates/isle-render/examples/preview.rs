@@ -538,6 +538,25 @@ O Node não está instalado. Vou instalar o nvm-windows pelo winget.", true, Non
             control.clone(),
             settled(520.0, 360.0, 26.0),
         ),
+        // Without Wi-Fi, the cable: connected, then with no internet (the control warns).
+        (
+            "control-center-ethernet",
+            {
+                let mut s = control.clone();
+                (s.wifi_connected, s.wifi_name, s.wired_connected, s.internet) = (Some(false), None, Some(true), Some(true));
+                s
+            },
+            settled(520.0, 360.0, 26.0),
+        ),
+        (
+            "control-center-offline",
+            {
+                let mut s = control.clone();
+                (s.wifi_connected, s.wifi_name, s.wired_connected, s.internet) = (Some(false), None, Some(true), Some(false));
+                s
+            },
+            settled(520.0, 360.0, 26.0),
+        ),
         (
             "control-output-menu",
             {

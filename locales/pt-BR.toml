@@ -1694,6 +1694,11 @@ pause = "Pausar"
 play = "Reproduzir"
 
 [control]
+connected = "Conectado"
+no_internet = "Sem internet"
+disconnected = "Desconectado"
+ethernet = "Ethernet"
+network = "Rede"
 settings = "Configurações"
 on = "Ligado"
 off = "Desligado"

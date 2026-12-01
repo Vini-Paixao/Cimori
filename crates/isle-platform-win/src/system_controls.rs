@@ -743,6 +743,10 @@ use std::sync::mpsc::{self, Sender};
 pub struct ControlStatus {
     pub wifi_name: Option<String>,
     pub wifi_connected: Option<bool>,
+    /// A network cable plugged in with its link up (a physical Ethernet adapter).
+    pub wired_connected: Option<bool>,
+    /// Windows reaches the internet (IPv4 or IPv6).
+    pub internet: Option<bool>,
     pub bluetooth_on: Option<bool>,
     pub night_light_on: Option<bool>,
 }
@@ -867,9 +871,41 @@ mod win {
             Ok((false, None))
         }
     }
+    /// mac-island's QueryNetwork: whether a cable's link is up (physical Ethernet adapters only,
+    /// not virtual or filter ones), and whether Windows reaches the internet.
+    fn network() -> (Option<bool>, Option<bool>) {
+        use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, IF_TYPE_ETHERNET_CSMACD, MIB_IF_TABLE2};
+        use windows::Win32::NetworkManagement::Ndis::{IfOperStatusUp, MediaConnectStateConnected};
+        use windows::Win32::Networking::NetworkListManager::{
+            INetworkListManager, NetworkListManager, NLM_CONNECTIVITY_IPV4_INTERNET, NLM_CONNECTIVITY_IPV6_INTERNET,
+        };
+        let wired = unsafe {
+            let mut table: *mut MIB_IF_TABLE2 = ptr::null_mut();
+            if GetIfTable2(&mut table).is_err() || table.is_null() {
+                None
+            } else {
+                let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+                // Bit 0 HardwareInterface, bit 1 FilterInterface.
+                let up = rows.iter()
+                    .filter(|r| r.InterfaceAndOperStatusFlags._bitfield & 0b11 == 0b01 && r.Type == IF_TYPE_ETHERNET_CSMACD)
+                    .any(|r| r.OperStatus == IfOperStatusUp && r.MediaConnectState == MediaConnectStateConnected);
+                FreeMibTable(table.cast());
+                Some(up)
+            }
+        };
+        let internet = unsafe {
+            CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL)
+                .and_then(|list| list.GetConnectivity())
+                .ok()
+                .map(|c| c.0 & (NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0) != 0)
+        };
+        (wired, internet)
+    }
     fn status() -> ControlStatus {
         let wifi = wifi().ok();
+        let (wired_connected, internet) = network();
         ControlStatus {
+            wired_connected, internet,
             wifi_connected: wifi.as_ref().map(|w| w.0), wifi_name: wifi.and_then(|w| w.1),
             bluetooth_on: bluetooth(false).ok().flatten(), night_light_on: night_light(),
         }
@@ -989,6 +1025,14 @@ mod win {
         }
         Ok(())
     }
+    #[test]
+    fn the_network_is_read_on_this_machine() {
+        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+        let (wired, internet) = network();
+        println!("cabo: {wired:?}, internet: {internet:?}");
+        assert!(wired.is_some() && internet.is_some(), "as leituras do Windows respondem");
+    }
+
     pub fn run(rx: Receiver<ControlCommand>, on_event: &impl Fn(ControlEvent)) -> Result<()> {
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()?; }
         let mut panel = false;
