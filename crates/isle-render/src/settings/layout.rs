@@ -21,6 +21,7 @@ pub const CHIP_H: f32 = 26.0;
 pub const CHIP_LINE: f32 = 32.0;
 pub const CHIP_X: f32 = 18.0;
 pub const SWITCH: (f32, f32) = (36.0, 20.0);
+pub const COMMAND_ROW_H: f32 = 36.0;
 pub const SLIDER_W: f32 = 200.0;
 pub const FIELD_W: f32 = 240.0;
 pub const MAP_H: f32 = 110.0;
@@ -149,7 +150,7 @@ fn flow(text: &Text, items: &[(String, String, bool)], width: f32, ordered: bool
 
 /// Chips that are dragged into an order; the others (apps turned on or off) are only toggled.
 pub fn ordered(pref: &str) -> bool {
-    !matches!(pref, "muted_apps" | "hide_apps" | "ai_codex_model" | "ai_opencode_model")
+    !matches!(pref, "muted_apps" | "hide_apps" | "ai_codex_model" | "ai_opencode_model" | "command_draft.chosen")
 }
 
 /// Ordered chips with a ✕ to take one out, and the others after to add; the tabs' order only moves its
@@ -160,7 +161,7 @@ pub fn closable(pref: &str) -> bool {
 
 /// Choices too many for a segmented control, shown as a list of rows (the icon packs, the opening tab).
 pub fn listed(id: &str) -> bool {
-    matches!(id, "icon_pack" | "ui.open_tab")
+    matches!(id, "icon_pack" | "ui.open_tab" | "command_draft.days" | "neon_palette")
 }
 
 fn choice_width(text: &Text, options: &[&str]) -> f32 {
@@ -199,7 +200,10 @@ pub fn name_room(row: &RowBox, text: &Text, view: &SettingsView) -> f32 {
 
 /// A row's description as drawn: wrapped to its room, up to `DESC_LINES` lines.
 pub fn desc_lines(row: &RowBox, text: &Text, view: &SettingsView) -> Vec<String> {
-    let desc = desc_text(row.pref);
+    let desc = match (row.pref.id, view.command_error) {
+        ("action.add_command", Some(key)) => tr(key).to_owned(),
+        _ => desc_text(row.pref),
+    };
     if desc.is_empty() {
         return Vec::new();
     }
@@ -208,6 +212,9 @@ pub fn desc_lines(row: &RowBox, text: &Text, view: &SettingsView) -> Vec<String>
 
 /// The row's height for `w` of room.
 fn row_height(p: &'static Pref, w: f32, cfg: &IsleConfig, view: &SettingsView, text: &Text) -> (f32, f32) {
+    if p.kind == PrefKind::CommandList {
+        return (cfg.scheduled_commands.len().max(1) as f32 * COMMAND_ROW_H, 0.0);
+    }
     let probe = RowBox { pref: p, x: 0.0, y: 0.0, w, h: 0.0, card: String::new(), enabled: true, head: ROW };
     let lines = desc_lines(&probe, text, view).len();
     let head = if lines == 0 { ROW } else { ROW + DESC * lines as f32 };
@@ -303,13 +310,13 @@ pub fn layout(view: &SettingsView, cfg: &IsleConfig, text: &Text, w: f32, h: f32
     let step = view.welcome_step.min(prefs::WELCOME.len() - 1);
     let welcome = !searching && view.tab == SettingsTab::Welcome;
     let found: Vec<&'static Pref> = if searching {
-        prefs::search(&view.search).into_iter().filter(|p| !matches!(p.id, "bar_items" | "notch_items") || p.id == strip_pref(cfg)).collect()
+        prefs::search(&view.search).into_iter().filter(|p| p.id != "bar_items" || p.id == strip_pref(cfg)).collect()
     } else if welcome {
         prefs::WELCOME[step].1.iter().filter_map(|id| prefs::by_id(id)).filter(|p| p.id != "welcome.back" || step > 0).collect()
     } else {
         // A newer version's rows only once one was found; "Baixar e instalar" only with its installer.
         // The bar's items are edited in the preview; the other style's list is not shown at all.
-        prefs::all().iter().filter(|p| p.tab == view.tab && !matches!(p.id, "bar_items" | "notch_items")
+        prefs::all().iter().filter(|p| p.tab == view.tab && p.id != "bar_items"
             && (p.id != "action.download_update" || view.update.is_some())
             && (p.id != "action.install_update" || view.update_installable)).collect()
     };
@@ -355,9 +362,9 @@ pub fn layout(view: &SettingsView, cfg: &IsleConfig, text: &Text, w: f32, h: f32
     Layout { w, h, narrow, nav_w, nav_max_scroll, nav, nav_entries, search, cards, rows, hits, content_h, preview }
 }
 
-/// The chips under the Bar tab's preview: the notch's items when the island is a notch.
-pub fn strip_pref(cfg: &IsleConfig) -> &'static str {
-    if cfg.ui.pill_style == isle_core::config::PillStyle::Notch { "notch_items" } else { "bar_items" }
+/// The chips under the Bar tab's preview: one list, for the pill and the notch alike.
+pub fn strip_pref(_cfg: &IsleConfig) -> &'static str {
+    "bar_items"
 }
 
 /// Keeps a hit only when it is whole inside the scrolled area.
@@ -412,6 +419,7 @@ pub fn control_rect(row: &RowBox, text: &Text) -> (f32, f32, f32, f32) {
         }
         PrefKind::Chips => (row.x, row.y + row.head, row.w, row.h - row.head),
         PrefKind::Monitors => (row.x, row.y + row.head, row.w, MAP_H),
+        PrefKind::CommandList => (row.x, row.y, row.w, row.h),
         PrefKind::CitySearch => (row.x, row.y + row.head, row.w.min(360.0), 30.0),
         PrefKind::Info => (row.x + row.w * 0.4, row.y, row.w * 0.6, row.head),
         PrefKind::Shortcut => {
@@ -453,6 +461,7 @@ pub fn action_label(p: &Pref) -> &'static str {
             WelcomeFinish => "button.finish",
             ShowWelcome => "button.show",
             CopyBridge => "button.copy_bridge",
+            AddCommand => "cmd.add",
         }),
         _ => "",
     }
@@ -517,11 +526,24 @@ fn row_hits(hits: &mut Vec<Hit>, row: &RowBox, cfg: &IsleConfig, view: &Settings
             }
         }
         PrefKind::Info => {}
+        PrefKind::CommandList => {
+            for i in 0..cfg.scheduled_commands.len() {
+                let (switch_x, remove_x, center_y) = command_controls(row, i);
+                push(hits, Hit { x: switch_x, y: center_y - SWITCH.1 / 2.0, w: SWITCH.0, h: SWITCH.1, action: SettingsAction::CommandToggle(i) }, top, bottom);
+                push(hits, Hit { x: remove_x, y: center_y - 12.0, w: 24.0, h: 24.0, action: SettingsAction::CommandRemove(i) }, top, bottom);
+            }
+        }
         PrefKind::Shortcut => {
             push(hits, Hit { x: cx, y: cy, w: cw - 30.0, h: ch, action: SettingsAction::Record(id) }, top, bottom);
             push(hits, Hit { x: cx + cw - 28.0, y: cy, w: 28.0, h: ch, action: SettingsAction::ClearShortcut(id) }, top, bottom);
         }
     }
+}
+
+/// Left edges of the switch and remove button, and the command line's vertical center.
+pub fn command_controls(row: &RowBox, i: usize) -> (f32, f32, f32) {
+    let remove_x = row.x + row.w - 24.0;
+    (remove_x - 8.0 - SWITCH.0, remove_x, row.y + (i as f32 + 0.5) * COMMAND_ROW_H)
 }
 
 /// The action under the pointer; a slider's carries the value under it.

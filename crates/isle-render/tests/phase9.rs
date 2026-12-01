@@ -14,6 +14,8 @@ fn settled(w: f32, h: f32, r: f32) -> PillGeometry {
 fn notch_cfg() -> IsleConfig {
     let mut cfg = IsleConfig::default();
     cfg.ui.pill_style = PillStyle::Notch;
+    // (The clock alone, as these tests' notch: the pill and the notch share `bar_items`.)
+    cfg.bar_items = vec![isle_core::config::BarItem::Clock];
     cfg
 }
 

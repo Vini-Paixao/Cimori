@@ -26,6 +26,9 @@ notifications = "Notifications"
 timer = "Timer"
 tray = "Tray"
 power = "Power"
+stats = "PC usage"
+claude_usage = "Claude usage"
+codex_usage = "Codex usage"
 
 [tile]
 wifi = "Wi-Fi"
@@ -350,8 +353,46 @@ words = "link website"
 
 [pref.liquid_glass]
 name = "Liquid Glass"
-desc = "Glass with Windows blur, a glow and a lit edge"
+desc = "Glass with Windows blur, a glow and a lit edge. Glass is disabled while Neon is on."
 words = "glass transparency blur"
+
+[neon]
+sunset = "Sunset"
+miami = "Miami"
+synthwave = "Synthwave"
+toxic = "Toxic"
+inferno = "Inferno"
+own = "Your color"
+
+[pref.neon]
+name = "Neon theme"
+desc = "Adds a colored edge and glow to the island"
+words = "theme colors glow vice"
+
+[pref.neon_palette]
+name = "Neon palette"
+desc = "Choose a palette or use the accent color"
+words = "sunset miami synthwave toxic inferno"
+
+[pref.neon_oled]
+name = "OLED black"
+desc = "Uses a pure black background with Neon"
+words = "oled black background contrast"
+
+[pref.neon_animated]
+name = "Animated Neon"
+desc = "Moves the edge colors and pulses the glow on the closed pill, line and banners"
+words = "animation border motion"
+
+[pref.neon_speed]
+name = "Neon speed"
+desc = "Controls how fast the colors move along the edge"
+words = "animation speed"
+
+[pref.neon_strength]
+name = "Neon strength"
+desc = "Controls the strength of the edge glow"
+words = "neon glow intensity"
 
 [pref.icon_pack]
 name = "Interface icons"
@@ -424,11 +465,6 @@ name = "Clock in the middle"
 desc = "The other items rearrange on both sides of it, in the list's order"
 words = "clock center middle align"
 
-[pref.bar_quota_strip]
-name = "AI quota bars"
-desc = "Under the pill"
-words = "usage ai claude codex limit quota"
-
 [pref.clock_24h]
 name = "Format"
 words = "clock time hour am pm"
@@ -440,6 +476,11 @@ words = "clock time"
 [pref.clock_weekday]
 name = "Day of the week"
 words = "clock date weekday"
+
+[pref.clock_weekday_full]
+name = "Weekday in full"
+desc = "\"Saturday\" instead of \"Sat\". The pill keeps the widest day's width, so it doesn't change from one day to the next."
+words = "clock date whole name"
 
 [pref.clock_date]
 name = "Day and month"
@@ -478,7 +519,7 @@ words = "countdown hours"
 
 [pref.accent_rgb]
 name = "Accent color"
-desc = "Selections, sliders and rings"
+desc = "Selections, sliders and rings. With the Neon theme, its palette's colors apply instead, but for \"Your color\", which starts from this one."
 words = "color theme apricot accent"
 
 [pref.background_rgb]
@@ -822,6 +863,90 @@ words = "banner seconds"
 name = "Copy verification codes"
 desc = "A notification with a one-time code (a login's, a bank's) gets a Copy code button. The code stays out of the history"
 words = "code verification otp password copy 2fa"
+
+[cmd]
+ok = "Succeeded"
+failed = "Failed (code {code}): {line}"
+failed_code = "Failed (code {code})"
+killed = "Stopped: ran longer than 10 minutes"
+
+add = "Add command"
+none = "No commands yet"
+empty = "Enter a name and a command."
+bad_time = "Use a valid time, such as 07:30."
+no_days = "Choose at least one day."
+every_day = "Every day"
+weekdays = "Weekdays"
+weekend = "Weekend"
+chosen = "Selected days"
+once = "Once"
+sun = "Sun"
+mon = "Mon"
+tue = "Tue"
+wed = "Wed"
+thu = "Thu"
+fri = "Fri"
+sat = "Sat"
+
+[pref.scheduled_commands]
+name = "Scheduled commands"
+desc = "View, pause or remove saved commands"
+words = "schedule automation tasks"
+
+[pref.command_draft.name]
+name = "Name"
+desc = "Identifies the command in the list and its notice"
+words = "title description"
+
+[pref.command_draft.command]
+name = "Command"
+desc = "The line to run in Command Prompt"
+words = "cmd script terminal"
+
+[pref.command_draft.time]
+name = "Time"
+desc = "The local time when the command runs"
+words = "hour minute schedule"
+
+[pref.command_draft.days]
+name = "Days"
+desc = "Choose when the command repeats"
+words = "frequency recurring weekly"
+
+[pref.command_draft.chosen]
+name = "Selected days"
+desc = "Choose the days when the command runs"
+words = "week days repeat"
+
+[pref.action.add_command]
+name = "New command"
+desc = "Adds the command to the schedule"
+words = "add save task"
+
+[pref.ui.live_activities]
+name = "Live activities"
+desc = "Shows system notices in a short banner with an icon and value"
+words = "activity layout pill"
+
+[pref.ui.notice_charger]
+name = "Charger notice"
+desc = "Shows when you plug in the PC's charger"
+words = "power charging plugged"
+
+[pref.ui.notice_low_battery]
+name = "Low PC battery notice"
+desc = "Shows when the PC battery reaches 20%, 10% or 5%"
+words = "power charge level"
+
+[pref.ui.notice_quiet]
+name = "Do not disturb notice"
+desc = "Shows when you change Do not disturb in Windows"
+words = "quiet focus windows"
+
+[pref.ui.notice_desktop]
+name = "Virtual desktop notice"
+desc = "Shows the desktop name when you switch"
+words = "desktop workspace"
 
 [pref.ui.lock_bubbles]
 name = "Caps Lock, Num Lock and keyboard language"
@@ -1195,11 +1320,6 @@ name = "Minimum closed island width"
 desc = "It grows with the bar's items"
 words = "pill notch width"
 
-[pref.notch_items]
-name = "In the notch"
-desc = "What the closed notch shows; drag to reorder"
-words = "notch items clock"
-
 [pref.power.sleep]
 name = "Sleep"
 words = "power shut down sleep suspend"
@@ -1289,6 +1409,8 @@ desc = "Goes to settings"
 
 # The cards the rows sit in.
 [card]
+neon = "Neon"
+commands = "Scheduled commands"
 tabs = "Open a tab"
 language = "Language"
 cimori = "Cimori"
@@ -1446,6 +1568,9 @@ allow = "Allow"
 open = "Open"
 take_out = "Remove"
 add_file = "Add file"
+share = "Share"
+share_title.one = "{n} file from Cimori"
+share_title.other = "{n} files from Cimori"
 share_qr = "Share via QR"
 eject = "Eject"
 show = "Show"
@@ -1619,6 +1744,12 @@ deny = "Deny"
 # The island's banners.
 [devices]
 mouse = "Mouse"
+
+[notice]
+charging = "Charging"
+low_battery = "Low battery"
+quiet = "Do not disturb"
+desktop_n = "Desktop {n}"
 
 [headset]
 connected = "Connected"

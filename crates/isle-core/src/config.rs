@@ -19,6 +19,15 @@ pub struct WeatherConfig {
     pub longitude: f64,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CommandDraft {
+    pub name: String,
+    pub command: String,
+    pub time: String,
+    pub days: usize,
+    pub chosen: Vec<String>,
+}
+
 /// Fields missing from an older settings.json take their default, so an update never breaks it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -26,6 +35,12 @@ pub struct IsleConfig {
     /// The interface's language, a code of i18n::LANGUAGES ("en-US"); empty: Windows' display language.
     pub language: String,
     pub liquid_glass: bool,
+    pub neon: bool,
+    pub neon_palette: usize,
+    pub neon_oled: bool,
+    pub neon_animated: bool,
+    pub neon_speed: u32,
+    pub neon_strength: u32,
     pub icon_pack: crate::icons::IconPack,
     pub icon_folder: String,
     pub monitors: Vec<String>,
@@ -42,6 +57,11 @@ pub struct IsleConfig {
     pub pomodoro_focus_secs: u32,
     pub pomodoro_break_secs: u32,
     pub timer_default_secs: u32,
+    pub scheduled_commands: Vec<crate::schedule::ScheduledCommand>,
+    pub last_command_minute: i64,
+    pub next_command_id: u64,
+    #[serde(skip)]
+    pub command_draft: CommandDraft,
     pub weather: WeatherConfig,
     /// Temperatures in °F (the mod's UsesFahrenheit).
     pub weather_fahrenheit: bool,
@@ -67,11 +87,11 @@ pub struct IsleConfig {
     // The settings window (docs/superpowers/specs/2026-11-11-configuracoes-design.md).
     /// What the closed pill shows, left to right: the first flush left, the rest flush right.
     pub bar_items: Vec<BarItem>,
-    /// The AI quota bars along the pill's bottom.
-    pub bar_quota_strip: bool,
     pub clock_24h: bool,
     pub clock_seconds: bool,
     pub clock_weekday: bool,
+    /// The weekday's whole name ("sábado") instead of its short one (mac-island 3.4, #7562).
+    pub clock_weekday_full: bool,
     pub clock_date: bool,
     pub clock_year: bool,
     pub date_order: DateOrder,
@@ -144,8 +164,9 @@ pub struct IsleConfig {
     /// The Downloads tab lists the newest finished files of the Downloads folder.
     pub download_recent: bool,
     pub settings_window: Option<WindowPlacement>,
-    /// What the closed notch shows (`PillStyle::Notch`), as `bar_items` does for the pill; the clock alone
-    /// at first, as isle's notch.
+    /// The notch's own list from before the pill and the notch shared `bar_items`: read once, as the
+    /// one list when the island was a notch (`sanitized`), then gone from the file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notch_items: Vec<BarItem>,
     /// The power button's actions and its confirmation (Mac Island & Dock's islandPower*).
     pub power: crate::power::PowerOptions,
@@ -168,6 +189,12 @@ pub enum BarItem {
     Tray,
     /// The power button (Mac Island & Dock's IslandItem::Power).
     Power,
+    /// The PC's use: processor, video card and memory, and the processor's temperature when Windows
+    /// tells it (mac-island 3.2–3.4).
+    Stats,
+    /// Claude's and Codex's use as a ring with the provider's logo and the percent (a click opens Uso).
+    ClaudeUsage,
+    CodexUsage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -306,6 +333,11 @@ pub struct PillOptions {
     pub control_right_click: bool,
     pub lock_bubbles: bool,
     pub device_battery: bool,
+    pub live_activities: bool,
+    pub notice_charger: bool,
+    pub notice_low_battery: bool,
+    pub notice_quiet: bool,
+    pub notice_desktop: bool,
 }
 
 /// Port of kBannerSizes, kBannerWidths and kPillHeightPct* (mac-island 3.1.1).
@@ -397,6 +429,11 @@ impl Default for PillOptions {
             control_right_click: false,
             lock_bubbles: false,
             device_battery: false,
+            live_activities: false,
+            notice_charger: true,
+            notice_low_battery: true,
+            notice_quiet: true,
+            notice_desktop: true,
         }
     }
 }
@@ -451,6 +488,12 @@ impl Default for IsleConfig {
             language: String::new(),
             icon_pack: Default::default(),
             liquid_glass: false,
+            neon: false,
+            neon_palette: 0,
+            neon_oled: false,
+            neon_animated: false,
+            neon_speed: 50,
+            neon_strength: 50,
             icon_folder: String::new(),
             monitors: vec![r"\\.\DISPLAY1".to_string()],
             all_monitors: true,
@@ -482,10 +525,10 @@ impl Default for IsleConfig {
             ai_opencode_model: String::new(),
             hook_port: 47830,
             bar_items: vec![BarItem::Clock, BarItem::Next, BarItem::Weather, BarItem::Tray],
-            bar_quota_strip: true,
             clock_24h: true,
             clock_seconds: false,
             clock_weekday: true,
+            clock_weekday_full: false,
             clock_date: true,
             clock_year: false,
             date_order: DateOrder::WeekdayDayMonth,
@@ -510,6 +553,10 @@ impl Default for IsleConfig {
             holidays_country: String::new(),
             timezone_system: true,
             alert_sound: true,
+            scheduled_commands: Vec::new(),
+            last_command_minute: i64::MIN,
+            next_command_id: 1,
+            command_draft: CommandDraft::default(),
             lyrics: true,
             banners: true,
             banner_secs: 6,
@@ -542,7 +589,7 @@ impl Default for IsleConfig {
             download_details: true,
             download_recent: true,
             settings_window: None,
-            notch_items: vec![BarItem::Clock],
+            notch_items: Vec::new(),
             power: Default::default(),
             check_updates: true,
             start_with_windows: false,
@@ -601,6 +648,11 @@ impl IsleConfig {
         within(&mut self.pomodoro_break_secs, 60..=86_400, d.pomodoro_break_secs);
         within(&mut self.timer_default_secs, 60..=86_400, d.timer_default_secs);
         within(&mut self.notch_curve, 0..=100, d.notch_curve);
+        within(&mut self.neon_speed, 0..=100, d.neon_speed);
+        within(&mut self.neon_strength, 0..=100, d.neon_strength);
+        if self.neon_palette > crate::neon::OWN {
+            self.neon_palette = crate::neon::OWN - 1;
+        }
         within(&mut self.ui.hide_delay_ms, 200..=8000, d.ui.hide_delay_ms);
         within(&mut self.ui.line_expire_secs, 0..=600, d.ui.line_expire_secs);
         within(&mut self.ui.pill_height, 28..=56, d.ui.pill_height);
@@ -630,10 +682,11 @@ impl IsleConfig {
         // The keyboard hook and the old registration read the list; the rest is registered apart.
         self.ui.minimize_hotkey = crate::shortcut::to_hotkey(self.ui.minimize_keys);
         self.ui.notices_hotkey = crate::shortcut::to_hotkey(self.ui.notices_keys);
-        let mut seen = std::collections::HashSet::new();
-        self.notch_items.retain(|i| seen.insert(*i));
-        if self.notch_items.is_empty() {
-            self.notch_items.push(BarItem::Clock);
+        // One list for the pill and the notch: a notch user's old notch list is what they see, so it wins.
+        let old = std::mem::take(&mut self.notch_items);
+        if self.ui.pill_style == PillStyle::Notch && !old.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            self.bar_items = old.into_iter().filter(|i| seen.insert(*i)).collect();
         }
         self
     }
@@ -671,6 +724,11 @@ impl IsleConfig {
 }
 
 impl IsleConfig {
+    /// Neon has an opaque body, so the saved glass option resumes when Neon is off.
+    pub fn glass_on(&self) -> bool {
+        self.liquid_glass && !self.neon
+    }
+
     /// Room above the pill: none for the notch, which hangs from the screen's top edge.
     pub fn top_gap(&self) -> f32 {
         if self.ui.pill_style == PillStyle::Notch { 0.0 } else { self.gap_px.max(0) as f32 }
@@ -706,7 +764,7 @@ impl IsleConfig {
 
     /// The closed island's items for its style.
     pub fn bar_shown(&self) -> Vec<BarItem> {
-        if self.ui.pill_style == PillStyle::Notch { self.notch_items.clone() } else { self.bar_items.clone() }
+        self.bar_items.clone()
     }
 }
 

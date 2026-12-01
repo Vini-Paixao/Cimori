@@ -6,7 +6,7 @@ pub mod window;
 pub mod layout;
 pub mod settings;
 pub mod settings_window;
-mod theme;
+pub mod theme;
 pub use theme::set_accent;
 
 pub mod notification_text;

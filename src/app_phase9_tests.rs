@@ -33,9 +33,10 @@ fn the_pill_still_waits_for_a_click() {
 }
 
 #[test]
-fn the_closed_notch_has_its_own_items_and_corners() {
+fn the_closed_notch_shows_the_pills_items_with_its_corners() {
     let mut app = notch_app();
-    assert_eq!(app.state.bar, vec![isle_core::config::BarItem::Clock]);
+    // One list: the notch shows the pill's items.
+    assert_eq!(app.state.bar, app.config.bar_items);
     app.sync_tray_panel();
     let r = app.islands[0].geom.corner_radius.target;
     assert_eq!(r, isle_render::renderer::notch_radius(app.config.ui.pill_height_px(), app.config.notch_curve));

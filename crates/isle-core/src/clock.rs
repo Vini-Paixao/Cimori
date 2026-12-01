@@ -6,6 +6,35 @@ use crate::config::{DateOrder, IsleConfig};
 pub fn weekday_short(days: i64) -> &'static str {
     crate::i18n::nth("date.weekdays_short", (days + 4).rem_euclid(7) as usize)
 }
+/// The weekday of `days` since 1970, short or whole (mac-island 3.4's "Weekday in full"): the whole
+/// name's first word ("Segunda-feira" is "segunda"), lowercase where the short one is.
+pub fn weekday_name(days: i64, full: bool) -> String {
+    let short = weekday_short(days);
+    if !full {
+        return short.to_string();
+    }
+    let whole = crate::i18n::nth("date.weekdays", (days + 4).rem_euclid(7) as usize);
+    let word = whole.split('-').next().unwrap_or(whole);
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(first) if short.starts_with(char::is_lowercase) => first.to_lowercase().chain(chars).collect(),
+        _ => word.to_string(),
+    }
+}
+
+/// `date_text` with each of the week's seven names in today's place (none without the weekday): the
+/// pill takes the widest one's width, so it keeps its width from one day to the next.
+pub fn week_variants(local_secs: i64, cfg: &IsleConfig) -> Vec<String> {
+    if !cfg.clock_weekday {
+        return Vec::new();
+    }
+    let day = local_secs.div_euclid(86_400);
+    let today = weekday_name(day, cfg.clock_weekday_full);
+    let date = date_text(local_secs, cfg);
+    let rest = &date[today.len()..];
+    (0..7).map(|d| weekday_name(day + d, cfg.clock_weekday_full) + rest).collect()
+}
+
 /// The short name of `month` (1-12).
 pub fn month_short(month: u32) -> &'static str {
     crate::i18n::nth("date.months_short", month.saturating_sub(1) as usize)
@@ -33,7 +62,7 @@ pub fn date_text(local_secs: i64, cfg: &IsleConfig) -> String {
     let (y, mo, d) = civil_from_days(days);
     let mut parts = Vec::new();
     if cfg.clock_weekday {
-        parts.push(weekday_short(days).to_string());
+        parts.push(weekday_name(days, cfg.clock_weekday_full));
     }
     if cfg.clock_date {
         let month = month_short(mo as u32);

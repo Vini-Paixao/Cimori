@@ -22,6 +22,8 @@ pub enum Phase8Action {
     ShelfRemove(usize),
     /// The file's name area: no click action, only where a press starts dragging it out.
     ShelfRow(usize),
+    /// Windows' own share window with the shelf's files (mac-island 3.2, #7133).
+    ShelfShare,
     ShareStart,
     ShareStop,
     ShareApprove,
@@ -144,6 +146,9 @@ pub fn controls(
             }
             if view.shelf.len() < view.shelf_capacity {
                 button(ShelfPick, tr("p8.add_file"), 20., bottom, 130.);
+            }
+            if !view.shelf.is_empty() {
+                button(ShelfShare, tr("p8.share"), 158., bottom, 112.);
             }
             if view.shelf_qr && (!view.shelf.is_empty() || view.shelf_receive) {
                 button(ShareStart, tr("p8.share_qr"), w - 174., bottom, 153.);

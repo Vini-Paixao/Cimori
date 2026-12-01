@@ -1,5 +1,42 @@
-use isle_core::config::IsleConfig;
-use isle_core::prefs::{self, PrefKind, PrefValue, SettingsTab};
+use isle_core::config::{CommandDraft, IsleConfig};
+use isle_core::prefs::{self, PrefKind, PrefValue, SettingsTab, add_command};
+
+#[test]
+fn add_command_from_the_draft() {
+    let mut c = IsleConfig::default();
+    c.command_draft = CommandDraft { name: "Backup".into(), command: "robocopy a b".into(), time: "07:30".into(), days: 1, chosen: vec![] };
+    assert_eq!(add_command(&mut c), Ok(()));
+    let s = &c.scheduled_commands[0];
+    assert_eq!((s.minute, s.days, s.once, s.on), (450, isle_core::schedule::WEEKDAYS, false, true));
+    assert_eq!(c.command_draft, CommandDraft::default(), "o rascunho limpa");
+}
+
+#[test]
+fn bad_draft_adds_nothing() {
+    let mut c = IsleConfig::default();
+    c.command_draft = CommandDraft { name: "x".into(), command: "y".into(), time: "25:00".into(), days: 0, chosen: vec![] };
+    assert_eq!(add_command(&mut c), Err("cmd.bad_time"));
+    c.command_draft.time = "08:00".into();
+    c.command_draft.days = 3;
+    assert_eq!(add_command(&mut c), Err("cmd.no_days"));
+    assert!(c.scheduled_commands.is_empty());
+}
+
+#[test]
+fn scheduled_commands_persist_but_the_draft_does_not() {
+    let mut c = IsleConfig::default();
+    c.command_draft = CommandDraft {
+        name: "Backup".into(), command: "robocopy a b".into(), time: "07:30".into(), ..Default::default()
+    };
+    add_command(&mut c).unwrap();
+    c.command_draft.name = "Draft".into();
+    let json = serde_json::to_string(&c).unwrap();
+    let (restored, whole) = IsleConfig::load_checked(&json);
+    assert!(whole);
+    assert_eq!(restored.scheduled_commands, c.scheduled_commands);
+    assert_eq!(restored.next_command_id, c.next_command_id);
+    assert_eq!(restored.command_draft, CommandDraft::default());
+}
 
 #[test]
 fn every_pref_round_trips_through_get_and_set() {
@@ -175,13 +212,14 @@ fn another(p: &prefs::Pref, v: &prefs::PrefValue) -> Option<prefs::PrefValue> {
     })
 }
 
-/// Every row, changed as the settings window changes it, keeps its new value through what the app does
+/// Every persistent row, changed as the settings window changes it, keeps its new value through what the app does
 /// with it: `sanitized`, settings.json written and read back.
 #[test]
 fn every_pref_keeps_a_changed_value_through_settings_json() {
     let mut failures = Vec::new();
     for p in prefs::all() {
-        if matches!(p.kind, PrefKind::Action(_) | PrefKind::Info) {
+        if matches!(p.kind, PrefKind::Action(_) | PrefKind::Info | PrefKind::CommandList)
+            || p.id.starts_with("command_draft.") {
             continue;
         }
         let mut c = IsleConfig::default();
@@ -244,4 +282,15 @@ fn tab_order_moves_the_shown_tabs_and_ignores_adding_or_removing() {
     // A broken order on disk comes back as isle's.
     c.modules.order = [TabPage::Media; 12];
     assert_eq!(c.sanitized().modules.order, TabPage::NAV);
+}
+
+#[test]
+fn neon_takes_the_accents_place() {
+    let accent = isle_core::prefs::by_id("accent_rgb").unwrap();
+    let mut c = isle_core::config::IsleConfig::default();
+    assert!((accent.enabled)(&c));
+    c.neon = true;
+    assert!(!(accent.enabled)(&c), "the theme's palette colors everything");
+    c.neon_palette = isle_core::neon::OWN;
+    assert!((accent.enabled)(&c), "\"Sua cor\" is built from it");
 }

@@ -359,6 +359,11 @@ impl MultiMonitorOverlay {
         self.windows.len()
     }
 
+    /// A window hidden behind a full-screen or excluded app needs no animation frames.
+    pub fn window_shown(&self, index: usize) -> bool {
+        self.windows.get(index).is_none_or(|window| !window.hidden)
+    }
+
     /// What happened on the windows since last time, physical pixels made logical by each window's scale.
     pub fn take_inputs(&mut self) -> Vec<UiInput> {
         let mut inputs = std::mem::take(&mut self.local);
@@ -504,10 +509,11 @@ impl Waker {
     /// Sleeps until a window message, a `wake`, or `timeout` (`None`: no deadline).
     /// A deadline is kept on a high-resolution waitable timer (port of mac-island 3.1.1's FrameTimer):
     /// a plain timeout ends on the system's 15.6 ms tick, so a 16 ms frame wait took ~31 ms.
-    pub fn wait(&self, timeout: Option<Duration>) {
+    /// Returns true when the deadline elapsed, false for a message or explicit wake.
+    pub fn wait(&self, timeout: Option<Duration>) -> bool {
         #[cfg(windows)]
         unsafe {
-            use windows::Win32::Foundation::HANDLE;
+            use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
             use windows::Win32::System::Threading::{CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, SetWaitableTimer, TIMER_MODIFY_STATE};
             use windows::Win32::UI::WindowsAndMessaging::{MsgWaitForMultipleObjects, QS_ALLINPUT};
             // One per thread, for the thread's life (SYNCHRONIZE: 0x0010_0000, to wait on it).
@@ -519,11 +525,13 @@ impl Waker {
                 let due = -((t.as_nanos() / 100).max(1) as i64);
                 timer.filter(|timer| SetWaitableTimer(*timer, &due, 0, None, None, false).is_ok())
             }));
-            match timer {
-                // The message wake still comes first; `ms` + 1 only guards a timer that never fires.
-                Some(timer) => MsgWaitForMultipleObjects(Some(&[timer]), false, ms + 1, QS_ALLINPUT),
-                None => MsgWaitForMultipleObjects(None, false, ms, QS_ALLINPUT),
-            };
+            if let Some(timer) = timer {
+                // `ms` + 1 only guards a timer that never fires.
+                let wake = MsgWaitForMultipleObjects(Some(&[timer]), false, ms + 1, QS_ALLINPUT);
+                wake == WAIT_OBJECT_0 || wake == WAIT_TIMEOUT
+            } else {
+                MsgWaitForMultipleObjects(None, false, ms, QS_ALLINPUT) == WAIT_TIMEOUT
+            }
         }
         #[cfg(not(windows))]
         {
@@ -537,7 +545,7 @@ impl Waker {
                     .wait_while(woken, |w| !*w)
                     .unwrap_or_else(std::sync::PoisonError::into_inner),
             };
-            *woken = false;
+            !std::mem::take(&mut *woken)
         }
     }
 }
@@ -1102,8 +1110,12 @@ mod win {
             if let Some(w) = self.windows.get_mut(window) {
                 // Files go on the shelf from the closed pill (shelf_drop_pill) or its open Shelf tab.
                 w.drops.set(cfg.modules.shelf && (cfg.shelf_drop_pill || state.mode == PillMode::Expanded(isle_core::state::TabPage::Shelf)));
+                if w.hidden && cfg.neon && cfg.neon_animated {
+                    w.glass.disable();
+                    return Ok(());
+                }
                 let scale=renderer_scale(&w.place);
-                let glass_on=if cfg.liquid_glass && !w.hidden && state.mode!=PillMode::Minimized {
+                let glass_on=if cfg.glass_on() && !w.hidden && state.mode!=PillMode::Minimized {
                     let width=geom.width.value.clamp(4.,CANVAS_MAX_WIDTH as f32-8.);
                     let height=geom.height.value.clamp(2.,CANVAS_MAX_HEIGHT as f32-12.);
                     crate::glass::glass_path(CANVAS_MAX_WIDTH as f32,width,height,geom.corner_radius.value,cfg.top_gap(),
@@ -1112,7 +1124,7 @@ mod win {
                 } else {w.glass.disable();false};
                 // Windows may refuse its host backdrop (e.g. transparency effects off): preserve readability.
                 let mut fallback;
-                let render_cfg=if cfg.liquid_glass && !glass_on {fallback=cfg.clone();fallback.liquid_glass=false;&fallback}else{cfg};
+                let render_cfg=if cfg.glass_on() && !glass_on {fallback=cfg.clone();fallback.liquid_glass=false;&fallback}else{cfg};
                 let started = std::time::Instant::now();
                 let fb = w.renderer.render(geom, state, render_cfg);
                 let drawn = started.elapsed();

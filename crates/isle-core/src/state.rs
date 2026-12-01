@@ -334,6 +334,18 @@ impl ControlTile {
     }
 }
 
+/// A system notice's kind in the live activities' wide layout (mac-island 3.2's NoticeKind, #7134):
+/// its icon and the color of the circle it sits in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActivityKind { Volume, CapsLock, NumLock, Keyboard, Headset, HeadsetLow, MouseLow, Charger, LowBattery, DoNotDisturb, Desktop }
+
+/// A system notice shown as a live activity: its kind and the level it tells, if any (a ring at the right).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Activity {
+    pub kind: ActivityKind,
+    pub percent: Option<u8>,
+}
+
 /// What a wireless device is, for its icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DeviceKind { Mouse, Headset }
@@ -384,8 +396,6 @@ pub struct IslandState {
     /// The bar's items in the settings' order (`IsleConfig::bar_items`).
     #[serde(skip, default = "default_bar")]
     pub bar: Vec<crate::config::BarItem>,
-    #[serde(skip, default = "yes")]
-    pub bar_quota_strip: bool,
     /// What the running Pomodoro, timer or stopwatch shows on the bar's Timer item.
     #[serde(skip)]
     pub timer_text: Option<String>,
@@ -429,10 +439,24 @@ pub struct IslandState {
     pub appearance: AppearanceMode,
     pub mode: PillMode,
     pub dnd_active: bool,
+    /// The banner is a lock or keyboard bubble grown out of the minimized line (mac-island 3.4, #7520).
+    #[serde(default)]
+    pub bubble: bool,
+    /// The PC's use on the pill (`stats::text`) and the width it keeps (`stats::widest`).
+    #[serde(default)]
+    pub stats_text: String,
+    #[serde(default)]
+    pub stats_widest: String,
+    /// The banner is a system notice in the live activities' wide layout (`ui.live_activities`).
+    #[serde(default)]
+    pub activity: Option<Activity>,
     /// Unix milliseconds at the last tick (each minute): what countdowns on the pill count from.
     pub now_ms: i64,
     pub clock_text: String,
     pub date_text: String,
+    /// `date_text` with each weekday's name (`clock::week_variants`): the date's width is the widest's.
+    #[serde(default)]
+    pub date_week: Vec<String>,
     /// Local time minus UTC, in seconds (the Uso tab's "Atualizado 16:54").
     #[serde(default)]
     pub utc_offset_s: i64,
@@ -526,7 +550,6 @@ impl Default for IslandState {
             drop_hint: false,
             panel_scroll:0.,
             bar: default_bar(),
-            bar_quota_strip: true,
             timer_text: None,
             timer_fill: None,
             modules: Default::default(),
@@ -546,9 +569,14 @@ impl Default for IslandState {
             appearance: AppearanceMode::Black,
             mode: PillMode::CompactBar,
             dnd_active: false,
+            bubble: false,
+            stats_text: String::new(),
+            stats_widest: String::new(),
+            activity: None,
             now_ms: 0,
             clock_text: "20:00".to_string(),
             date_text: String::new(),
+            date_week: Vec::new(),
             utc_offset_s: 0,
             ram_usage_pct: 42,
             volume_pct: 0,

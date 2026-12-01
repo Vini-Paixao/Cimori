@@ -83,6 +83,8 @@ pub enum UiAction {
     Phase8(crate::phase8_view::Phase8Action),
     /// The power button (pill or control center), one of its menu's actions, and its confirmation.
     OpenPower,
+    /// The PC's use on the pill: Windows' Task Manager.
+    OpenTaskManager,
     Power(isle_core::power::PowerAction),
     PowerConfirm,
     PowerCancel,
@@ -115,6 +117,22 @@ pub const MEDIA_BUTTONS_TOP: f32 = 150.0;
 thread_local! {
     /// Measures the bar's texts for its hitboxes (the renderer measures with its own).
     pub(crate) static BAR_TEXT: crate::text::Text = crate::text::Text::new();
+}
+
+/// A lock or keyboard bubble out of the minimized line (mac-island 3.4, #7520): its text and a margin,
+/// low and round like the line it grows from. (width, height, radius)
+/// A usage item's ring and the room after it, before its percent.
+pub const USAGE_RING_W: f32 = 24.0;
+
+pub fn bubble_size(text: &str) -> (f32, f32, f32) {
+    let w = BAR_TEXT.with(|t| t.width(text, 12.0, crate::text::Weight::Semibold));
+    ((w + 28.0).round(), 26.0, 13.0)
+}
+
+/// The live activity keeps a banner's width with a shorter, fully rounded body.
+pub fn activity_size(ui: &isle_core::config::PillOptions) -> (f32, f32, f32) {
+    let h = 44.0 * ui.banner_scale();
+    (ui.banner_px().0, h, h / 2.0)
 }
 
 pub fn compact_media_keys(state: &IslandState) -> &'static [MediaKey] {
@@ -320,6 +338,8 @@ pub fn compute_hitboxes(
                         BarItem::Notifications => UiAction::SwitchTab(isle_core::state::TabPage::Notifications),
                         BarItem::Timer => UiAction::SwitchTab(isle_core::state::TabPage::Timer),
                         BarItem::Power => UiAction::OpenPower,
+                        BarItem::Stats => UiAction::OpenTaskManager,
+                        BarItem::ClaudeUsage | BarItem::CodexUsage => UiAction::SwitchTab(isle_core::state::TabPage::AiHub),
                         _ => continue,
                     };
                     boxes.push(HitBox { x, y, w: w - 4.0, h: 24.0, action });

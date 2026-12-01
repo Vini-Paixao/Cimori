@@ -127,7 +127,7 @@ impl IsleApp {
             self.phase8.usb_running = false;
             self.phase8.usb_again = false;
             self.state.phase8.usb.clear();
-            self.alerts.retain(|(_, _, tab)| *tab != Some(super::Opens::Tab(TabPage::Usb)));
+            self.alerts.retain(|(_, _, tab, _)| *tab != Some(super::Opens::Tab(TabPage::Usb)));
         }
         if m.downloads && self.phase8.downloads.is_none() {
             if let Some(services) = self.services.clone() {
@@ -349,6 +349,8 @@ impl IsleApp {
         if self.state.dnd_active || !can_show {
             return;
         }
+        self.state.activity = None;
+        self.state.bubble = false;
         main.mode = PillMode::AlertBanner {
             title: tr("p8.copied").into(),
             subtitle: what,
@@ -486,6 +488,10 @@ impl IsleApp {
         let Some(island) = self.islands.get_mut(window) else { return; };
         let hinted = matches!(&island.mode, PillMode::AlertBanner { subtitle, .. } if subtitle == drop_hint());
         if over && matches!(island.mode, PillMode::CompactBar | PillMode::Minimized) {
+            if window == 0 {
+                self.state.activity = None;
+                self.state.bubble = false;
+            }
             island.mode = PillMode::AlertBanner { title: tr("tab.shelf").into(), subtitle: drop_hint().into() };
             island.morph((360.0, 64.0, 20.0));
         } else if !over && hinted {
@@ -498,6 +504,8 @@ impl IsleApp {
     fn announce_shelf(&mut self) {
         let main = &mut self.islands[0];
         if self.state.dnd_active || !matches!(main.mode, PillMode::CompactBar | PillMode::Minimized) { return; }
+        self.state.activity = None;
+        self.state.bubble = false;
         main.mode = PillMode::AlertBanner { title: tr("tab.shelf").into(), subtitle: trf("p8.on_shelf", &[("n", &self.phase8.shelf.items().len())]) };
         main.morph((360.0, 64.0, 20.0));
         self.banner_until = Some(std::time::Instant::now() + Duration::from_secs(2));
@@ -968,6 +976,17 @@ impl IsleApp {
                     self.stop_shelf_share();
                     self.refresh_shelf();
                     self.persist_phase8();
+                }
+            }
+            ShelfShare => {
+                let uris: Vec<String> = self.phase8.shelf.items().iter().map(|item| item.uri.clone()).collect();
+                let paths = isle_platform_win::share::share_paths(&uris);
+                #[cfg(windows)]
+                if let Some(hwnd) = self.overlay.native_window().filter(|_| !paths.is_empty()) {
+                    let title = isle_core::i18n::trn("p8.share_title", paths.len() as i64, &[]);
+                    if let Err(err) = isle_platform_win::share::show(hwnd, paths, title) {
+                        tracing::warn!("compartilhar: {err:#}");
+                    }
                 }
             }
             ShareStart => self.start_shelf_share(),

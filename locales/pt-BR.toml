@@ -26,6 +26,9 @@ notifications = "Avisos"
 timer = "Timer"
 tray = "Bandeja"
 power = "Desligar"
+stats = "Uso do PC"
+claude_usage = "Uso do Claude"
+codex_usage = "Uso do Codex"
 
 [tile]
 wifi = "Wi-Fi"
@@ -350,8 +353,46 @@ words = "link site"
 
 [pref.liquid_glass]
 name = "Liquid Glass"
-desc = "Vidro com desfoque do Windows, brilho e borda iluminada"
+desc = "Vidro com desfoque do Windows, brilho e borda iluminada. O vidro fica desativado com o Neon ligado."
 words = "vidro transparência blur glass"
+
+[neon]
+sunset = "Pôr do sol"
+miami = "Miami"
+synthwave = "Synthwave"
+toxic = "Tóxico"
+inferno = "Inferno"
+own = "Sua cor"
+
+[pref.neon]
+name = "Tema Neon"
+desc = "Usa uma borda e um brilho coloridos na ilha"
+words = "tema cores brilho vice"
+
+[pref.neon_palette]
+name = "Paleta do Neon"
+desc = "Escolha uma paleta ou use a cor de destaque"
+words = "pôr do sol miami synthwave tóxico inferno"
+
+[pref.neon_oled]
+name = "Preto OLED"
+desc = "Usa fundo preto puro com o Neon"
+words = "oled fundo preto contraste"
+
+[pref.neon_animated]
+name = "Neon animado"
+desc = "Move as cores da borda e pulsa o brilho na pílula fechada, na linha e nos avisos"
+words = "animação borda movimento"
+
+[pref.neon_speed]
+name = "Velocidade do Neon"
+desc = "Controla a velocidade das cores pela borda"
+words = "animação velocidade"
+
+[pref.neon_strength]
+name = "Intensidade do Neon"
+desc = "Controla a intensidade do brilho da borda"
+words = "neon brilho intensidade"
 
 [pref.icon_pack]
 name = "Ícones da interface"
@@ -424,11 +465,6 @@ name = "Relógio no meio"
 desc = "Os outros itens se reorganizam dos dois lados dele, na ordem da lista"
 words = "relógio centro meio centralizar alinhar"
 
-[pref.bar_quota_strip]
-name = "Barras de cota da IA"
-desc = "Embaixo da pílula"
-words = "uso ia claude codex limite"
-
 [pref.clock_24h]
 name = "Formato"
 words = "relógio hora am pm"
@@ -440,6 +476,11 @@ words = "relógio hora"
 [pref.clock_weekday]
 name = "Dia da semana"
 words = "relógio data"
+
+[pref.clock_weekday_full]
+name = "Dia da semana por extenso"
+desc = "\"sábado\" em vez de \"sáb\". A pílula guarda a largura do dia mais longo, para não mudar de um dia para o outro."
+words = "relógio data nome inteiro"
 
 [pref.clock_date]
 name = "Dia e mês"
@@ -478,7 +519,7 @@ words = "contagem horas"
 
 [pref.accent_rgb]
 name = "Cor de destaque"
-desc = "Seleções, sliders e anéis"
+desc = "Seleções, sliders e anéis. Com o tema Neon, valem as cores da paleta dele, a não ser em \"Sua cor\", que parte desta."
 words = "cor tema damasco destaque"
 
 [pref.background_rgb]
@@ -822,6 +863,90 @@ words = "banner segundos"
 name = "Copiar códigos de verificação"
 desc = "Um aviso com um código de uso único (login, banco) ganha o botão Copiar código. O código não entra no histórico"
 words = "código verificação otp senha copiar 2fa"
+
+[cmd]
+ok = "Deu certo"
+failed = "Falhou (código {code}): {line}"
+failed_code = "Falhou (código {code})"
+killed = "Parou: passou de 10 minutos"
+
+add = "Adicionar comando"
+none = "Nenhum comando ainda"
+empty = "Preencha o nome e o comando."
+bad_time = "Use um horário válido, como 07:30."
+no_days = "Escolha pelo menos um dia."
+every_day = "Todo dia"
+weekdays = "Dias úteis"
+weekend = "Fim de semana"
+chosen = "Dias escolhidos"
+once = "Uma vez"
+sun = "Dom"
+mon = "Seg"
+tue = "Ter"
+wed = "Qua"
+thu = "Qui"
+fri = "Sex"
+sat = "Sáb"
+
+[pref.scheduled_commands]
+name = "Comandos agendados"
+desc = "Veja, pause ou remova os comandos cadastrados"
+words = "agenda automação tarefas"
+
+[pref.command_draft.name]
+name = "Nome"
+desc = "Identifica o comando na lista e no aviso"
+words = "título descrição"
+
+[pref.command_draft.command]
+name = "Comando"
+desc = "Linha a executar no Prompt de Comando"
+words = "cmd script terminal"
+
+[pref.command_draft.time]
+name = "Horário"
+desc = "Hora local em que o comando roda"
+words = "hora minuto agendar"
+
+[pref.command_draft.days]
+name = "Dias"
+desc = "Escolha quando o comando se repete"
+words = "frequência recorrência semanal"
+
+[pref.command_draft.chosen]
+name = "Dias escolhidos"
+desc = "Marque os dias em que o comando roda"
+words = "semana dias repetição"
+
+[pref.action.add_command]
+name = "Novo comando"
+desc = "Adiciona o comando à agenda"
+words = "adicionar salvar tarefa"
+
+[pref.ui.live_activities]
+name = "Atividades ao vivo"
+desc = "Mostra avisos do sistema num banner baixo com ícone e valor"
+words = "atividade layout pílula"
+
+[pref.ui.notice_charger]
+name = "Aviso de carregador"
+desc = "Avisa ao conectar o carregador do PC"
+words = "energia carregando fonte"
+
+[pref.ui.notice_low_battery]
+name = "Aviso de bateria fraca do PC"
+desc = "Avisa quando a bateria do PC atinge 20%, 10% ou 5%"
+words = "energia carga nível"
+
+[pref.ui.notice_quiet]
+name = "Aviso de Não Perturbe"
+desc = "Avisa quando você muda o Não Perturbe no Windows"
+words = "silêncio foco windows"
+
+[pref.ui.notice_desktop]
+name = "Aviso de área de trabalho"
+desc = "Mostra o nome da área de trabalho ao trocar"
+words = "desktop virtual"
 
 [pref.ui.lock_bubbles]
 name = "Caps Lock, Num Lock e idioma do teclado"
@@ -1195,11 +1320,6 @@ name = "Largura mínima da ilha fechada"
 desc = "Ela cresce com os itens da barra"
 words = "pílula entalhe largura"
 
-[pref.notch_items]
-name = "No entalhe"
-desc = "O que o entalhe fechado mostra; arraste para mudar a ordem"
-words = "entalhe notch itens relógio"
-
 [pref.power.sleep]
 name = "Suspender"
 words = "energia desligar dormir suspender"
@@ -1289,6 +1409,8 @@ desc = "Vai para as configurações"
 
 # The cards the rows sit in.
 [card]
+neon = "Neon"
+commands = "Comandos agendados"
 tabs = "Abrir uma aba"
 language = "Idioma"
 cimori = "Cimori"
@@ -1446,6 +1568,9 @@ allow = "Permitir"
 open = "Abrir"
 take_out = "Retirar"
 add_file = "Adicionar arquivo"
+share = "Compartilhar"
+share_title.one = "{n} arquivo da Cimori"
+share_title.other = "{n} arquivos da Cimori"
 share_qr = "Compartilhar por QR"
 eject = "Ejetar"
 show = "Mostrar"
@@ -1619,6 +1744,12 @@ deny = "Negar"
 # The island's banners.
 [devices]
 mouse = "Mouse"
+
+[notice]
+charging = "Carregando"
+low_battery = "Bateria fraca"
+quiet = "Não Perturbe"
+desktop_n = "Área de trabalho {n}"
 
 [headset]
 connected = "Conectado"
