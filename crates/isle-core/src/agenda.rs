@@ -40,6 +40,9 @@ pub struct IcsEvent {
     except: Vec<i64>,
     /// A moved occurrence: the day it replaces in its series (same UID).
     replaces: Option<i64>,
+    /// STATUS:CANCELLED. Kept only for a moved occurrence: it blocks its day in the series (one
+    /// occurrence deleted in Google) and is never shown itself.
+    cancelled: bool,
 }
 
 pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -146,26 +149,26 @@ pub fn parse_ics(raw: &str, offset: i64) -> Vec<IcsEvent> {
         }
     }
     let mut events = Vec::new();
-    let mut current: Option<(IcsEvent, bool)> = None;
+    let mut current: Option<IcsEvent> = None;
     for line in &lines {
         let Some((head, value)) = line.split_once(':') else { continue };
         let name = head.split(';').next().unwrap_or("").to_ascii_uppercase();
         match (name.as_str(), &mut current) {
-            ("BEGIN", None) if value.eq_ignore_ascii_case("VEVENT") => current = Some((IcsEvent { day: i64::MIN, ..Default::default() }, false)),
+            ("BEGIN", None) if value.eq_ignore_ascii_case("VEVENT") => current = Some(IcsEvent { day: i64::MIN, ..Default::default() }),
             ("END", Some(_)) if value.eq_ignore_ascii_case("VEVENT") => {
-                if let Some((event, cancelled)) = current.take()
-                    && !cancelled && event.day != i64::MIN && events.len() < 5000
+                if let Some(event) = current.take()
+                    && (!event.cancelled || event.replaces.is_some()) && event.day != i64::MIN && events.len() < 5000
                 {
                     events.push(event);
                 }
             }
-            ("UID", Some((e, _))) => e.uid = value.to_string(),
-            ("SUMMARY", Some((e, _))) => e.title = unescape(value).chars().take(200).collect(),
-            ("STATUS", Some((_, cancelled))) => *cancelled = value.eq_ignore_ascii_case("CANCELLED"),
-            ("DTSTART", Some((e, _))) => if let Some((day, minute)) = parse_time(value, offset) { e.day = day; e.minute = minute; },
-            ("RRULE", Some((e, _))) => e.rule = parse_rule(value, offset),
-            ("EXDATE", Some((e, _))) => e.except.extend(value.split(',').take(400).filter_map(|v| parse_time(v, offset)).map(|(d, _)| d)),
-            ("RECURRENCE-ID", Some((e, _))) => e.replaces = parse_time(value, offset).map(|(d, _)| d),
+            ("UID", Some(e)) => e.uid = value.to_string(),
+            ("SUMMARY", Some(e)) => e.title = unescape(value).chars().take(200).collect(),
+            ("STATUS", Some(e)) => e.cancelled = value.eq_ignore_ascii_case("CANCELLED"),
+            ("DTSTART", Some(e)) => if let Some((day, minute)) = parse_time(value, offset) { e.day = day; e.minute = minute; },
+            ("RRULE", Some(e)) => e.rule = parse_rule(value, offset),
+            ("EXDATE", Some(e)) => e.except.extend(value.split(',').take(400).filter_map(|v| parse_time(v, offset)).map(|(d, _)| d)),
+            ("RECURRENCE-ID", Some(e)) => e.replaces = parse_time(value, offset).map(|(d, _)| d),
             _ => {}
         }
     }
@@ -229,7 +232,7 @@ fn repeat_days(start: i64, rule: &Rule, last: i64) -> Vec<i64> {
 /// Every occurrence on days `from..to`, by day then time (all-day first).
 pub fn expand(events: &[IcsEvent], from: i64, to: i64) -> Vec<AgendaItem> {
     let mut items = Vec::new();
-    for event in events {
+    for event in events.iter().filter(|e| !e.cancelled) {
         let days = match (&event.rule, event.replaces) {
             (Some(rule), None) => {
                 let moved: Vec<i64> = events.iter()
@@ -377,6 +380,15 @@ mod tests {
         assert!(titles_on(&items, 2026, 12, 4).is_empty());
         assert_eq!(titles_on(&items, 2026, 12, 7), vec!["Aluguel (adiado)"]);
         assert_eq!(titles_on(&items, 2027, 1, 4), vec!["Aluguel"]);
+    }
+
+    #[test]
+    fn a_cancelled_occurrence_removes_that_day_of_the_repeat() {
+        let raw = ics("BEGIN:VEVENT\r\nUID:i\r\nDTSTART;VALUE=DATE:20261105\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=5\r\nSUMMARY:Namoro\r\nEND:VEVENT\r\n\
+            BEGIN:VEVENT\r\nUID:i\r\nRECURRENCE-ID;VALUE=DATE:20261205\r\nDTSTART;VALUE=DATE:20261205\r\nSTATUS:CANCELLED\r\nSUMMARY:Namoro\r\nEND:VEVENT\r\n");
+        let items = expand(&parse_ics(&raw, OFFSET), days_from_civil(2026, 11, 1), days_from_civil(2027, 1, 31));
+        assert!(titles_on(&items, 2026, 12, 5).is_empty());
+        assert_eq!(titles_on(&items, 2027, 1, 5), vec!["Namoro"]);
     }
 
     #[test]

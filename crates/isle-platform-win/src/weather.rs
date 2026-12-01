@@ -1,8 +1,11 @@
 // The weather itself is read in isle_core::weather; this only fetches text (the forecast, the
 // agenda's .ics, the holidays) over HTTPS.
 
+/// 30 s at most: a request left hanging (Wi-Fi gone, the PC asleep) would otherwise stall its
+/// caller's loop for good, as the agenda's 15-minute reread did.
 pub async fn fetch_url_text(url: &str) -> anyhow::Result<String> {
-    Ok(reqwest::get(url).await?.error_for_status()?.text().await?)
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build()?;
+    Ok(client.get(url).send().await?.error_for_status()?.text().await?)
 }
 
 /// Text from GitHub's API, which wants a User-Agent; 15 s at most.

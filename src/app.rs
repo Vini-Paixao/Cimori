@@ -523,6 +523,12 @@ impl IsleApp {
         let today = (now_unix as i64 + local_offset()).div_euclid(86_400);
         if today != self.state.today {
             if self.state.agenda_day == self.state.today { self.state.agenda_day = today; }
+            // A new day (not the first tick): the agenda is fetched again, so a calendar edited
+            // while the island ran (for days, or asleep) is synced at least once a day.
+            if self.state.today != 0 && self.started.contains(&"agenda") {
+                self.stop_service("agenda");
+                self.start_modules();
+            }
             self.state.today = today;
             self.rebuild_agenda();
         }
