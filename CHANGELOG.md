@@ -19,12 +19,23 @@ Todas as mudanças relevantes da Cimori. Versões no formato [SemVer](https://se
 - **Comandos agendados** (Foco) rodam no horário local, nos dias escolhidos ou uma única vez, e
   avisam o resultado na ilha.
 - **Tema Neon** (Aparência), com cinco paletas, uma opção baseada na cor de destaque, preto OLED
-  e animação na pílula fechada, na linha e nos banners.
+  e animação na pílula fechada, na linha e nos banners. O brilho é suave, nas cores da paleta, e a
+  linha recolhida acende inteira.
+- **Uso do Claude e do Codex na pílula** (Barra): um anel com o logo e a porcentagem; um clique abre
+  a aba Uso.
 
 ### Mudou
 
 - Os avisos da Cimori respeitam o Não Perturbe que você liga no Windows. Lembretes e alertas
   de bateria esperam na fila.
+- **Uma lista só de itens** para a pílula e o entalhe. Quem usava o entalhe fica com a lista dele.
+- Com o Neon ligado, a cor de destaque e o vidro líquido ficam desativados (a não ser em "Sua cor").
+- Comandos agendados que vêm num backup importado entram desligados, e a lista mostra a linha de
+  comando de cada um.
+
+### Removido
+
+- As barras de cota da IA embaixo da pílula (os anéis de uso ficam no lugar).
 
 ## [1.0.2] — 2026-11-27
 
